@@ -58,6 +58,15 @@ if __name__ == "__main__":
     camera(back, (x0, y0, z0 + 0.4), lens=32)
     render(IMG / "track_car_start.jpg")
 
+    # 출발 그리드·신호등 갠트리를 낮게 바라본 모습
+    camera((x0 + 40 * math.cos(heading) + 10 * math.sin(heading), y0 + 40 * math.sin(heading) - 10 * math.cos(heading), z0 + 6), (x0 - 20 * math.cos(heading), y0 - 20 * math.sin(heading), z0 + 2), lens=30)
+    render(IMG / "track_grid_gantry.jpg")
+
+    # 파라볼리카 근처 런오프·자갈밭 (점 −60 부근)
+    xp, yp, zp = raw[-55][0], raw[-55][1], raw[-55][4]
+    camera((xp + 120, yp - 160, zp + 110), (xp, yp, zp), lens=35)
+    render(IMG / "track_runoff.jpg")
+
     # 모나코 전체 모습과 로우스 헤어핀 근처
     raw = build_track.build("monaco")
     setup_render(1280, 960, 16)

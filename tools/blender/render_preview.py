@@ -84,6 +84,11 @@ if __name__ == "__main__":
     render(IMG / "car_three_quarter.jpg")
     camera((4.4, 1.9, 1.0), (2.0, 0, 0.28), lens=40)
     render(IMG / "car_nose.jpg")
+    # 뒤쪽 비스듬히 (배기구·DRS 작동기·차량 번호·타이어 띠), 조종석 위 (운전대·T 카메라·루버)
+    camera((-5.0, 3.6, 2.0), (-0.6, 0, 0.45), lens=35)
+    render(IMG / "car_rear_three_quarter.jpg")
+    camera((0.2, 1.6, 3.2), (0.0, 0, 0.5), lens=35)
+    render(IMG / "car_cockpit_top.jpg")
     # 측면: 윙 각도 비교 (0° vs 20°)
     camera((0, 9, 0.55), (0, 0, 0.45), ortho=6.6)
     for ang in (0, 20):

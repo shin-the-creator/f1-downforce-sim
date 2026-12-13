@@ -1,0 +1,166 @@
+"""
+질감(텍스처) 이미지 만들기 — 반복되는 작은 그림을 코드로 그린다 (사진 없음, 저작권 문제 없음)
+
+모두 이음새 없이 반복(타일)되도록 그리고, 같은 시드로 매번 같은 그림이 나온다.
+결과는 glb 안에 포함된다. 생성 위치: tools/blender/_tex/ (빌드 때마다 다시 만듦, 저장소에는 넣지 않음)
+"""
+
+import random
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter
+
+OUT = Path(__file__).resolve().parent / "_tex"
+
+
+def _noise(size, seed, base, spread, blur=0.6):
+    """기본색 주변으로 작은 알갱이(노이즈)를 뿌린 반복 질감"""
+    rnd = random.Random(seed)
+    img = Image.new("RGB", (size, size), base)
+    px = img.load()
+    for y in range(size):
+        for x in range(size):
+            d = rnd.gauss(0, spread)
+            px[x, y] = tuple(max(0, min(255, int(c + d))) for c in base)
+    if blur:
+        # 가장자리를 이어 붙여 흐리게 → 반복 이음새가 보이지 않음
+        big = Image.new("RGB", (size * 3, size * 3))
+        for i in range(3):
+            for j in range(3):
+                big.paste(img, (i * size, j * size))
+        big = big.filter(ImageFilter.GaussianBlur(blur))
+        img = big.crop((size, size, 2 * size, 2 * size))
+    return img
+
+
+def asphalt():
+    """아스팔트: 짙은 회색 + 밝고 어두운 자갈 알갱이"""
+    img = _noise(512, 1, (74, 77, 82), 9, 0.5)
+    rnd = random.Random(2)
+    d = ImageDraw.Draw(img)
+    for _ in range(2600):
+        x, y = rnd.randrange(512), rnd.randrange(512)
+        c = rnd.choice([(100, 102, 106), (52, 54, 58), (88, 90, 95)])
+        d.point((x, y), fill=c)
+    return img
+
+
+def rubber():
+    """고무 자국 (레이싱 라인): 아스팔트보다 어둡고 매끈함"""
+    return _noise(256, 3, (44, 45, 48), 5, 1.2)
+
+
+def grass():
+    """잔디: 초록 + 잔디 깎은 줄무늬 (10 m 마다 밝기 차이)"""
+    img = _noise(256, 4, (78, 120, 52), 10, 0.8)
+    px = img.load()
+    for y in range(256):
+        f = 1.06 if (y // 128) % 2 == 0 else 0.95
+        for x in range(256):
+            r, g, b = px[x, y]
+            px[x, y] = (int(min(255, r * f)), int(min(255, g * f)), int(min(255, b * f)))
+    return img
+
+
+def gravel():
+    """자갈밭: 베이지 바탕 + 굵은 알갱이"""
+    img = _noise(256, 5, (196, 182, 150), 14, 0.4)
+    rnd = random.Random(6)
+    d = ImageDraw.Draw(img)
+    for _ in range(900):
+        x, y, r = rnd.randrange(256), rnd.randrange(256), rnd.choice([1, 1, 2])
+        c = rnd.choice([(160, 148, 120), (220, 210, 185), (140, 130, 110)])
+        d.ellipse((x - r, y - r, x + r, y + r), fill=c)
+    return img
+
+
+def concrete():
+    return _noise(256, 7, (176, 174, 168), 6, 1.0)
+
+
+def city_ground():
+    """시가지 바닥 (보도·광장): 밝은 베이지 회색 + 포장 블록 줄"""
+    img = _noise(256, 8, (168, 162, 150), 6, 0.8)
+    d = ImageDraw.Draw(img)
+    for k in range(0, 256, 64):
+        d.line((k, 0, k, 256), fill=(150, 145, 134), width=1)
+        d.line((0, k, 256, k), fill=(150, 145, 134), width=1)
+    return img
+
+
+def facade(wall, frame, glass, seed, windows=2):
+    """
+    건물 외벽: 한 장 = 가로 6 m × 세로 3.2 m (한 층). 창문 windows 개.
+    UV 를 (둘레 거리 / 6 m, 높이 / 3.2 m) 로 주면 층마다 창문이 한 줄씩 생긴다.
+    """
+    W, H = 256, 136  # 6 m : 3.2 m 비율
+    img = _noise(W, seed, wall, 5, 0.8).resize((W, H))
+    d = ImageDraw.Draw(img)
+    ww = W / windows
+    for i in range(windows):
+        x0 = int(i * ww + ww * 0.2)
+        x1 = int((i + 1) * ww - ww * 0.2)
+        d.rectangle((x0 - 3, 30, x1 + 3, H - 22), fill=frame)
+        d.rectangle((x0, 33, x1, H - 25), fill=glass)
+        d.line((x0, (33 + H - 25) // 2, x1, (33 + H - 25) // 2), fill=frame, width=2)  # 창틀 가로대
+    d.rectangle((0, H - 6, W, H), fill=tuple(int(c * 0.85) for c in wall))  # 층 사이 띠
+    return img
+
+
+def industrial():
+    """공장·창고 외벽: 세로 골판 패널"""
+    img = _noise(256, 9, (160, 164, 170), 4, 0.6).resize((256, 136))
+    d = ImageDraw.Draw(img)
+    for x in range(0, 256, 16):
+        d.line((x, 0, x, 136), fill=(135, 139, 146), width=2)
+    return img
+
+
+def seats():
+    """관중석 좌석 줄: 한 장 = 줄 하나(앞뒤 0.8 m). 파란 좌석 + 어두운 통로 턱"""
+    img = Image.new("RGB", (64, 64), (40, 78, 140))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 44, 64, 64), fill=(96, 98, 104))  # 콘크리트 단
+    for x in range(0, 64, 8):
+        d.rectangle((x + 1, 6, x + 6, 40), fill=(52, 98, 170))  # 좌석 하나하나
+    return img
+
+
+def fence():
+    """철망 펜스 (알파 채널: 철사 외에는 투명)"""
+    img = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for k in range(-128, 256, 16):
+        d.line((k, 0, k + 128, 128), fill=(190, 194, 200, 255), width=2)
+        d.line((k + 128, 0, k, 128), fill=(190, 194, 200, 255), width=2)
+    d.rectangle((0, 0, 128, 3), fill=(120, 124, 130, 255))  # 위 가로대
+    return img
+
+
+def make_all():
+    OUT.mkdir(exist_ok=True)
+    gens = {
+        "asphalt": asphalt,
+        "rubber": rubber,
+        "grass": grass,
+        "gravel": gravel,
+        "concrete": concrete,
+        "city_ground": city_ground,
+        "facade_light": lambda: facade((228, 222, 210), (120, 112, 100), (64, 82, 100), 10),
+        "facade_warm": lambda: facade((222, 196, 160), (245, 240, 230), (70, 88, 104), 11, 3),
+        "facade_white": lambda: facade((236, 236, 232), (150, 150, 150), (58, 76, 96), 12, 2),
+        "industrial": industrial,
+        "seats": seats,
+        "fence": fence,
+    }
+    paths = {}
+    for name, fn in gens.items():
+        p = OUT / f"{name}.png"
+        fn().save(p, optimize=True)
+        paths[name] = p
+    return paths
+
+
+if __name__ == "__main__":
+    for k, v in make_all().items():
+        print(k, v, f"{v.stat().st_size / 1024:.0f} KB")

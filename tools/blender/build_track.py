@@ -28,7 +28,8 @@ import bpy  # bpy 를 먼저 불러와야 bmesh 를 쓸 수 있다
 import bmesh  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import box, empty, export_glb, finish, material, mesh_object, reset_scene  # noqa: E402
+from common import apply_uv, box, empty, export_glb, finish, material, mesh_object, planar_uv, reset_scene, textured_material  # noqa: E402
+from textures import make_all as make_textures  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,8 +43,9 @@ TRACKS = {
         "out": ROOT / "public" / "models" / "monza_track.glb",
         "source": "TUM racetrack-database (LGPL-3.0), OpenStreetMap 기반 중심선·트랙 폭. 고도·지형: EU-DEM (Open Topo Data)",
         "ground": ("Grass", "#4d7c32"),
-        "grandstands": True,
         "barriers": False,
+        "runoff": True,  # 코너 바깥 런오프·자갈밭 (위치는 가정)
+        "ground_tex": ("grass", 20.0),
     },
     "monaco": {
         "root": "Monaco",
@@ -53,8 +55,9 @@ TRACKS = {
         "out": ROOT / "public" / "models" / "monaco_track.glb",
         "source": "bacinger/f1-circuits (MIT) 중심선을 변환. 트랙 폭 가정값(9 m). 고도·지형: EU-DEM·SRTM (Open Topo Data), 터널 구간 고도는 직선 가정",
         "ground": ("City_Ground", "#a39e93"),
-        "grandstands": False,
-        "barriers": True,
+        "barriers": True,  # 시가지 서킷 방호벽 + 위쪽 철망
+        "runoff": False,
+        "ground_tex": ("city_ground", 8.0),
     },
 }
 
@@ -154,8 +157,8 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
     return ground, nearest
 
 
-def build_terrain(name, raw_pts, t, mat, step=10.0):
-    """지형 메시: 지형 격자를 step 간격으로 보간 + 트랙 주변 깎기 (make_ground)"""
+def build_terrain(name, raw_pts, t, mat, step=10.0, tile=20.0):
+    """지형 메시: 지형 격자를 step 간격으로 보간 + 트랙 주변 깎기 (make_ground). 질감은 위에서 투영(tile m 마다 반복)"""
     nx, ny, x0, y0, gstep, _ = t
     ground, _ = make_ground(raw_pts, t)
     mx, my = int((nx - 1) * gstep / step) + 1, int((ny - 1) * gstep / step) + 1
@@ -164,6 +167,7 @@ def build_terrain(name, raw_pts, t, mat, step=10.0):
     for j in range(my - 1):
         for i in range(mx - 1):
             bm.faces.new((verts[j][i], verts[j][i + 1], verts[j + 1][i + 1], verts[j + 1][i]))
+    apply_uv(bm, planar_uv(tile))
     obj = mesh_object(name, bm, mat)
     for f in obj.data.polygons:
         f.use_smooth = True
@@ -208,10 +212,12 @@ def frames(pts):
     return normals, curv
 
 
-def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt_len=1):
+def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt_len=1, uv=None, zfun=None):
     """
     가장자리를 따라가는 띠. inner/outer: 각 점에서 왼쪽 법선 방향 거리 (함수 i → m).
     mask(i) 가 False 인 구간은 만들지 않는다. mat_alt 가 있으면 alt_len 칸마다 재질을 번갈아 쓴다.
+    uv = (가로 타일 m, 세로 타일 m) 이면 질감이 길을 따라 반복되게 UV 를 준다.
+    zfun(x, y) 를 주면 노면 높이 대신 그 높이(+z)에 놓는다 (지형을 따라가는 런오프·자갈밭).
     """
     bm = bmesh.new()
     n = len(pts)
@@ -219,15 +225,30 @@ def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt
     for i in range(n):
         x, y, zc = pts[i][0], pts[i][1], pts[i][4]
         nx, ny = normals[i]
-        vin.append(bm.verts.new((x + inner(i) * nx, y + inner(i) * ny, zc + z)))
-        vout.append(bm.verts.new((x + outer(i) * nx, y + outer(i) * ny, zc + z)))
+        for lst, off in ((vin, inner(i)), (vout, outer(i))):
+            px, py = x + off * nx, y + off * ny
+            pz = (zfun(px, py, i) if zfun else zc) + z
+            lst.append(bm.verts.new((px, py, pz)))
+    # 길이 방향 누적 거리 (질감 세로 좌표)
+    sd = [0.0]
+    for i in range(1, n + 1):
+        sd.append(sd[-1] + math.dist(pts[i - 1][:2], pts[i % n][:2]))
+    faces = []
     for i in range(n):
         j = (i + 1) % n
         if mask and not (mask(i) and mask(j)):
             continue
         f = bm.faces.new((vin[i], vout[i], vout[j], vin[j]))
+        faces.append((f, i))
         if mat_alt is not None:
             f.material_index = (i // alt_len) % 2
+    if uv:
+        tu, tv = uv
+        layer = bm.loops.layers.uv.verify()
+        for f, i in faces:
+            vals = [(inner(i) / tu, sd[i] / tv), (outer(i) / tu, sd[i] / tv), (outer((i + 1) % n) / tu, sd[i + 1] / tv), (inner((i + 1) % n) / tu, sd[i + 1] / tv)]
+            for loop, val in zip(f.loops, vals):
+                loop[layer].uv = val
     bm.normal_update()
     obj = mesh_object(name, bm, mat)
     if mat_alt is not None:
@@ -237,6 +258,51 @@ def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt
         if p.normal.z < 0:
             p.flip()
     return obj
+
+
+def fence_strip(name, pts, normals, offset, z0, height, mat, mask=None):
+    """철망 펜스: 트랙을 따라가는 세로 띠 (투명 질감, 3 m 마다 반복)"""
+    bm = bmesh.new()
+    n = len(pts)
+    bot, top, sd = [], [], [0.0]
+    for i in range(n):
+        x, y, zc = pts[i][0], pts[i][1], pts[i][4]
+        nx, ny = normals[i]
+        px, py = x + offset(i) * nx, y + offset(i) * ny
+        bot.append(bm.verts.new((px, py, zc + z0)))
+        top.append(bm.verts.new((px, py, zc + z0 + height)))
+        if i:
+            sd.append(sd[-1] + math.dist(pts[i - 1][:2], pts[i][:2]))
+    sd.append(sd[-1] + math.dist(pts[-1][:2], pts[0][:2]))
+    layer = bm.loops.layers.uv.verify()
+    for i in range(n):
+        j = (i + 1) % n
+        if mask and not (mask(i) and mask(j)):
+            continue
+        f = bm.faces.new((bot[i], bot[j], top[j], top[i]))
+        for loop, val in zip(f.loops, ((sd[i] / 3, 0), (sd[i + 1] / 3, 0), (sd[i + 1] / 3, height / 3), (sd[i] / 3, height / 3))):
+            loop[layer].uv = val
+    return mesh_object(name, bm, mat)
+
+
+def read_racing_line(track_id: str):
+    p = ROOT / "data" / "tracks" / f"{track_id}_racingline.csv"
+    if not p.exists():
+        return []
+    return [tuple(map(float, l.split(",")[1:3])) for l in p.read_text().splitlines() if l and not l.startswith(("#", "s_m"))]
+
+
+def oriented_box(name, center, size, heading, mat):
+    """진행 방향(heading, 라디안)으로 돌린 상자. 원점에서 만든 뒤 위치·회전을 준다."""
+    o = box(name, (0, 0, 0), size, mat)
+    o.location = center
+    o.rotation_euler[2] = heading
+    return o
+
+
+GRID_SLOTS = 20  # 출발 그리드 칸 수 (가정)
+GRID_SPACING = 8.0  # 칸 사이 앞뒤 간격 m (가정)
+GRID_OFFSET = 2.5  # 좌우로 엇갈리는 거리 m (가정)
 
 
 def wall(name, pts, normals, offset, height, thick, mat):
@@ -364,13 +430,19 @@ def tunnel_mesh(name, pts, normals, i0, i1, inner_l, inner_r, mat, light_mat):
 def build(track_id: str = "monza"):
     cfg = TRACKS[track_id]
     reset_scene()
-    asphalt = material("Asphalt", "#3f4247", 0.85)
+    tex = make_textures()
+    asphalt = textured_material("Asphalt", tex["asphalt"], 0.88)
+    rubber = textured_material("Rubber_Line", tex["rubber"], 0.7)
     white = material("Line_White", "#f3f4f6", 0.6)
     red = material("Kerb_Red", "#c81e1e", 0.6)
-    grass = material(cfg["ground"][0], cfg["ground"][1], 0.95)
-    barrier = material("Barrier", "#c9ccd1", 0.6)
-    stand = material("Grandstand", "#9ca3af", 0.8)
-    roof = material("Grandstand_Roof", "#1f2937", 0.7)
+    gtex, gtile = cfg["ground_tex"]
+    grass = textured_material(cfg["ground"][0], tex[gtex], 0.95)
+    barrier = textured_material("Barrier", tex["concrete"], 0.7)
+    fence_mat = textured_material("Catch_Fence", tex["fence"], 0.5, alpha=True, metallic=0.6)
+    gravel_mat = textured_material("Gravel", tex["gravel"], 0.98)
+    runoff_mat = textured_material("Runoff_Asphalt", tex["concrete"], 0.85)
+    gantry_mat = material("Gantry", "#3b3f46", 0.5, 0.4)
+    lamp_mat = material("Start_Lamp", "#3a0808", 0.3)
 
     root = empty(
         cfg["root"],
@@ -388,7 +460,7 @@ def build(track_id: str = "monza"):
     wr = lambda i: -pts[i][2]  # noqa: E731
 
     objs = []
-    objs.append(strip("Track_Asphalt", pts, normals, wr, wl, 0.0, asphalt))
+    objs.append(strip("Track_Asphalt", pts, normals, wr, wl, 0.0, asphalt, uv=(4.0, 4.0)))
     line_w = 0.25
     objs.append(strip("Track_Line_L", pts, normals, lambda i: wl(i) - line_w - 0.1, lambda i: wl(i) - 0.1, 0.006, white))
     objs.append(strip("Track_Line_R", pts, normals, lambda i: wr(i) + 0.1, lambda i: wr(i) + line_w + 0.1, 0.006, white))
@@ -414,12 +486,97 @@ def build(track_id: str = "monza"):
     bm.faces.new(corners)
     objs.append(mesh_object("StartLine", bm, white))
 
+    # ── 고무 자국: 물리 엔진의 레이싱 라인(…_racingline.csv)을 따라 어두운 띠 (폭 2 m) ──
+    rl = read_racing_line(track_id)
+    if rl:
+        cell = 20.0
+        hsh = {}
+        for k, p in enumerate(pts):
+            hsh.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append(k)
+
+        def ztrack(x, y):
+            best, bd = 0, 1e18
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for k in hsh.get((int(x // cell) + dx, int(y // cell) + dy), ()):
+                        d = (pts[k][0] - x) ** 2 + (pts[k][1] - y) ** 2
+                        if d < bd:
+                            best, bd = k, d
+            # 가장 가까운 점 앞뒤 선분에 수직으로 내려 높이를 선형 보간 (계단 모양 방지)
+            n = len(pts)
+            bz, bdist = pts[best][4], 1e18
+            for a, b in ((best - 1) % n, best), (best, (best + 1) % n):
+                ax, ay, az = pts[a][0], pts[a][1], pts[a][4]
+                ex, ey = pts[b][0] - ax, pts[b][1] - ay
+                L2 = ex * ex + ey * ey or 1e-9
+                w = min(1.0, max(0.0, ((x - ax) * ex + (y - ay) * ey) / L2))
+                d = (ax + ex * w - x) ** 2 + (ay + ey * w - y) ** 2
+                if d < bdist:
+                    bz, bdist = az + (pts[b][4] - az) * w, d
+            return bz
+
+        rpts = [(x, y, 0, 0, ztrack(x, y)) for x, y in rl]
+        rnorm, _ = frames(rpts)
+        objs.append(strip("Track_Rubber", rpts, rnorm, lambda i: -1.0, lambda i: 1.0, 0.02, rubber, uv=(2.0, 6.0)))
+
+    # ── 출발 그리드 박스 (출발선 뒤, 좌우로 엇갈림) — 칸 수·간격은 가정값 ──
+    def frame_back(d):
+        """출발선에서 뒤쪽으로 d m 떨어진 곳의 (x, y, z, 진행 방향 단위벡터, 왼쪽 법선)"""
+        acc, i = 0.0, 0
+        n = len(pts)
+        while True:
+            a, b = pts[(-i) % n], pts[(-i - 1) % n]
+            seg = math.dist(a[:2], b[:2])
+            if acc + seg >= d:
+                w = (d - acc) / seg
+                x, y, z = a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[4] + (b[4] - a[4]) * w
+                tx, ty = (a[0] - b[0]) / seg, (a[1] - b[1]) / seg  # 진행 방향 (앞쪽)
+                return x, y, z, (tx, ty), (-ty, tx)
+            acc += seg
+            i += 1
+
+    gb = bmesh.new()
+
+    def quad(cx, cy, z, t, nrm, along0, along1, lat0, lat1):
+        vs = [gb.verts.new((cx + t[0] * a + nrm[0] * l, cy + t[1] * a + nrm[1] * l, z + 0.009)) for a, l in ((along0, lat0), (along1, lat0), (along1, lat1), (along0, lat1))]
+        gb.faces.new(vs)
+
+    for k in range(GRID_SLOTS):
+        d = 6.0 + GRID_SPACING * k
+        x, y, z, t, nrm = frame_back(d)
+        lat = GRID_OFFSET if k % 2 == 0 else -GRID_OFFSET
+        quad(x, y, z, t, nrm, -0.12, 0.0, lat - 1.1, lat + 1.1)  # 앞 가로선
+        quad(x, y, z, t, nrm, -1.3, -0.12, lat - 1.1, lat - 0.98)  # 왼쪽 세로선
+        quad(x, y, z, t, nrm, -1.3, -0.12, lat + 0.98, lat + 1.1)  # 오른쪽 세로선
+    grid_obj = mesh_object("Start_Grid", gb, white)
+    for p_ in grid_obj.data.polygons:
+        if p_.normal.z < 0:
+            p_.flip()
+    objs.append(grid_obj)
+
+    # ── 출발 신호등 갠트리 (출발선 위, 기둥 2개 + 가로대 + 신호등 5쌍) — 가상 디자인 ──
+    heading = math.atan2(ty, tx)
+    zl = raw[0][4]
+    left_off = raw[0][3] + 4.0
+    right_off = -raw[0][2] - 4.0
+    for nm, off in (("L", left_off), ("R", right_off)):
+        objs.append(oriented_box(f"Gantry_Post_{nm}", (x0 + off * nx, y0 + off * ny, zl + 3.6), (0.6, 0.6, 7.2), heading, gantry_mat))
+    mid = (left_off + right_off) / 2
+    span = left_off - right_off
+    beam = oriented_box("Gantry_Beam", (x0 + mid * nx, y0 + mid * ny, zl + 7.0), (0.5, span, 0.6), heading, gantry_mat)
+    objs.append(beam)
+    objs.append(oriented_box("Gantry_LightPanel", (x0 + mid * nx, y0 + mid * ny, zl + 6.1), (0.4, 3.0, 1.0), heading, gantry_mat))
+    for k in range(5):
+        lo = mid + (k - 2) * 0.55
+        for zz in (5.85, 6.35):
+            objs.append(oriented_box(f"Start_Lamp_{k}_{zz}", (x0 + lo * nx - 0.21 * tx, y0 + lo * ny - 0.21 * ty, zl + zz), (0.05, 0.36, 0.36), heading, lamp_mat))
+
     # 지형: 고도 격자로 만든 땅 (트랙 주변은 노면 높이에 맞춰 깎음). 지형 파일이 없으면 평평한 판.
     xs = [p[0] for p in raw]
     ys = [p[1] for p in raw]
     if cfg["terrain"].exists():
         terr = read_terrain(cfg["terrain"])
-        objs.append(build_terrain("Terrain", raw, terr, grass))
+        objs.append(build_terrain("Terrain", raw, terr, grass, tile=gtile))
         if any(v is None for row in terr[5] for v in row):
             sea = material("Sea", "#1f5f8b", 0.15)
             nxg, nyg, gx0, gy0, gs, _ = terr
@@ -445,23 +602,33 @@ def build(track_id: str = "monza"):
             t_obj["centerlineRange"] = [a, b]
             objs += [t_obj, l_obj]
 
-    # 시가지 서킷: 트랙 양옆 방호벽 (연석 바깥 0.3 m, 높이 1 m) — 연출용
+    # 시가지 서킷: 트랙 양옆 방호벽 (연석 바깥 0.3 m, 높이 1 m) + 그 위 철망 3 m — 연출용
     if cfg["barriers"]:
         objs.append(wall("Barrier_L", pts, normals, lambda i: wl(i) + kerb_w + 0.3, 1.0, 0.3, barrier))
         objs.append(wall("Barrier_R", pts, normals, lambda i: wr(i) - kerb_w - 0.3, 1.0, 0.3, barrier))
+        in_tunnel = set()
+        for a_, b_, _ in tunnels:
+            in_tunnel.update(range(2 * a_ - 2, 2 * b_ + 3))
+        open_air = lambda i: i not in in_tunnel  # noqa: E731  터널 안에는 철망 없음
+        objs.append(fence_strip("Catch_Fence_L", pts, normals, lambda i: wl(i) + kerb_w + 0.45, 1.0, 3.0, fence_mat, open_air))
+        objs.append(fence_strip("Catch_Fence_R", pts, normals, lambda i: wr(i) - kerb_w - 0.45, 1.0, 3.0, fence_mat, open_air))
 
-    # 메인 직선 바깥쪽(출발선 기준 오른쪽) 관중석 상자 — 가상 구조물
-    # 출발선부터 약 25 m ~ 600 m 구간(메인 직선)에 50 m 간격 (Catmull-Rom 으로 점 간격 약 2.5 m)
-    for k, i in enumerate(range(16, 250, 18) if cfg["grandstands"] else []):
-        x, y = pts[i][0], pts[i][1]
-        nx, ny = normals[i]
-        off = pts[i][2] + 14
-        # 원점에서 만든 뒤 위치·회전을 준다 (꼭짓점에 위치를 넣고 돌리면 세계 원점을 중심으로 돌아감)
-        for name, size, z, mat in ((f"Grandstand_{k}", (12, 40, 8), 4, stand), (f"Grandstand_Roof_{k}", (13, 41, 0.6), 8.4, roof)):
-            o = box(name, (0, 0, 0), size, mat)
-            o.location = (x - off * nx, y - off * ny, pts[i][4] + z)
-            o.rotation_euler[2] = math.atan2(ny, nx)
-            objs.append(o)
+    # 상설 서킷: 코너 바깥쪽 런오프(포장) + 자갈밭 — 위치·폭은 가정 (실제 배치 데이터 없음)
+    if cfg["runoff"] and cfg["terrain"].exists():
+        ground, _ = make_ground(raw, terr)
+        n = len(pts)
+        # 반지름 250 m 보다 급한 코너의 바깥쪽, 앞뒤 60 m (점 24개) 까지 넓혀 제동 구간도 포함
+        outside_r = [False] * n
+        outside_l = [False] * n
+        for i in range(n):
+            if abs(curv[i]) > 1 / 250:
+                for k in range(-24, 25):
+                    (outside_r if curv[i] > 0 else outside_l)[(i + k) % n] = True
+        zr = lambda xx, yy, i: max(ground(xx, yy) + 0.04, pts[i][4] - 0.03)  # noqa: E731
+        objs.append(strip("Runoff_R", pts, normals, lambda i: wr(i) - 0.3, lambda i: wr(i) - 12.0, 0.0, runoff_mat, lambda i: outside_r[i], uv=(4.0, 4.0), zfun=zr))
+        objs.append(strip("Runoff_L", pts, normals, lambda i: wl(i) + 0.3, lambda i: wl(i) + 12.0, 0.0, runoff_mat, lambda i: outside_l[i], uv=(4.0, 4.0), zfun=zr))
+        objs.append(strip("Gravel_R", pts, normals, lambda i: wr(i) - 12.0, lambda i: wr(i) - 28.0, 0.0, gravel_mat, lambda i: outside_r[i], uv=(5.0, 5.0), zfun=zr))
+        objs.append(strip("Gravel_L", pts, normals, lambda i: wl(i) + 12.0, lambda i: wl(i) + 28.0, 0.0, gravel_mat, lambda i: outside_l[i], uv=(5.0, 5.0), zfun=zr))
 
     for o in objs:
         o.parent = root

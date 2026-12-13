@@ -305,3 +305,40 @@ def smooth_by_angle(obj, angle_deg: float = 30.0) -> None:
             e.smooth = False  # 날카로운 모서리
     bm.to_mesh(me)
     bm.free()
+
+
+def textured_material(name: str, png, roughness: float = 0.8, alpha: bool = False, metallic: float = 0.0, emission=None):
+    """
+    이미지 질감 재질. alpha=True 면 이미지의 투명 부분을 살린다 (철망 펜스 등, 양면).
+    glb 로 내보낼 때 이미지가 파일 안에 포함된다.
+    """
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    bsdf = nodes["Principled BSDF"]
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(str(png), check_existing=True)
+    mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = metallic
+    if alpha:
+        mat.node_tree.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+        mat.surface_render_method = "BLENDED"
+        mat.use_backface_culling = False
+    if emission is not None:
+        bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = 3.0
+    return mat
+
+
+def apply_uv(bm, uvfun) -> None:
+    """bmesh 의 모든 면 꼭짓점에 UV 를 준다. uvfun(꼭짓점, 면) → (u, v)  (1 = 질감 한 장)"""
+    uv = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        for loop in f.loops:
+            loop[uv].uv = uvfun(loop.vert, f)
+
+
+def planar_uv(tile: float):
+    """위에서 내려다본 평면 투영 UV: (x / tile, y / tile)"""
+    return lambda v, f: (v.co.x / tile, v.co.y / tile)

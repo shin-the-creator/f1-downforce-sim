@@ -5,12 +5,13 @@
 
 | 스크립트 | 결과 |
 |---|---|
-| `build_car.py` | `public/models/car.glb` — 가상 디자인 차 (면 약 2,600개) |
-| `build_track.py` | `public/models/monza_track.glb` — 몬차 노면·흰 선·연석·출발선·잔디·관중석<br>`public/models/monaco_track.glb` — 모나코 노면·연석·방호벽·콘크리트 바닥 |
-| `build_venue.py` | `public/models/monza_venue.glb`, `monaco_venue.glb` — **OpenStreetMap 실제 데이터**로 만든 건물·관중석·피트 레인·도로·나무·물·부두·벽 |
+| `build_car.py` | `public/models/car.glb` — 가상 디자인 차 (면 약 3,500개): 운전대, T 카메라, 사이드포드 루버, 배기구, 브레이크 덕트, 바닥 펜스, DRS 작동기, 미러 유리, 타이어 옆면 띠(색 구역 `tyreBand`), 가상 번호 27 |
+| `build_track.py` | `public/models/monza_track.glb` — 몬차 노면(아스팔트 질감)·고무 자국(레이싱 라인)·흰 선·연석·출발 그리드·신호등 갠트리·런오프·자갈밭·잔디<br>`public/models/monaco_track.glb` — 모나코 노면·연석·방호벽 + 철망·터널·시가지 바닥 |
+| `build_venue.py` | `public/models/monza_venue.glb`, `monaco_venue.glb` — **OpenStreetMap 실제 데이터**로 만든 건물(창문 외벽 질감)·관중석(좌석 줄, 지붕·기둥·철망)·피트 레인·도로·나무(침엽수·활엽수)·물·부두·벽 |
+| `textures.py` | `tools/blender/_tex/*.png` — 아스팔트·고무·잔디·자갈·콘크리트·외벽·좌석·철망 질감을 코드로 생성 (빌드 때 자동 실행, glb 안에 포함) |
 | `render_venue.py` | `docs/images/venue_*.jpg` — 서킷 + 경기장 + 차 미리보기 |
 | `render_preview.py` | `docs/images/car_*.jpg`, `check_*.jpg` — 차 미리보기와 윙·디퓨저 각도 확인 그림 |
-| `render_track.py` | `docs/images/track_*.jpg` — 서킷 전체, 첫 시케인, 메인 직선, 출발선 위의 차 |
+| `render_track.py` | `docs/images/track_*.jpg` — 서킷 전체, 첫 시케인, 메인 직선, 출발선 위의 차, 출발 그리드, 런오프 |
 
 ## 실행
 
@@ -18,7 +19,7 @@ Blender 4.2 의 Python 모듈 `bpy` 를 쓴다 (Python **3.11** 필요). Blender
 
 ```bash
 python3.11 -m venv .venv-blender
-.venv-blender/bin/pip install "bpy==4.2.*"
+.venv-blender/bin/pip install "bpy==4.2.*" pillow
 .venv-blender/bin/python tools/blender/build_car.py
 .venv-blender/bin/python tools/blender/build_track.py
 .venv-blender/bin/python tools/blender/render_preview.py   # 선택: 미리보기 그림

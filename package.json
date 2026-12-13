@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "lap": "vite-node tools/lap-report.ts",
-    "docs:assumptions": "vite-node tools/gen-assumptions.ts"
+    "docs:assumptions": "vite-node tools/gen-assumptions.ts",
+    "export:racing-line": "vite-node tools/export-racing-line.ts"
   },
   "devDependencies": {
     "@types/katex": "^0.16.8",

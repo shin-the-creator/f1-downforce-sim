@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadGlb } from './glb';
 import { parseCenterlineCsv } from '../src/physics/track';
 
 /** Node 에서 glb 파일을 Three.js 장면으로 읽는다 (브라우저 화면과 같은 로더) */
-function loadGlb(path: string): Promise<THREE.Group> {
-  const buf = readFileSync(new URL(path, import.meta.url));
-  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  return new Promise((res, rej) => new GLTFLoader().parse(ab, '', (g) => res(g.scene), rej));
-}
 
 /** 물체(자식 포함) 꼭짓점 중 x 가 가장 큰 점과 가장 작은 점의 세계 좌표 */
 function extremes(obj: THREE.Object3D) {
@@ -102,7 +97,7 @@ describe('Blender 모델 (glb) — Three.js 에서 읽기', () => {
       if (!zoneMats.has(zone!)) zoneMats.set(zone!, new Set());
       zoneMats.get(zone!)!.add(mat);
     });
-    for (const z of ['body', 'accent', 'flap', 'carbon', 'helmet', 'rim', 'tyre']) {
+    for (const z of ['body', 'accent', 'flap', 'carbon', 'helmet', 'rim', 'tyre', 'tyreBand']) {
       expect(zoneMats.get(z)?.size, z).toBe(1);
     }
   });

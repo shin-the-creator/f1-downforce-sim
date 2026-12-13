@@ -32,7 +32,8 @@ import bmesh  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_track import TRACKS, make_ground, read_centerline, read_terrain  # noqa: E402
-from common import empty, export_glb, finish, material, mesh_object, reset_scene  # noqa: E402
+from common import empty, export_glb, finish, material, mesh_object, reset_scene, textured_material  # noqa: E402
+from textures import make_all as make_textures  # noqa: E402
 from geo import latlon_to_local  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,6 +54,10 @@ ROAD_WIDTH = {
 PIT_NAMES = ("pit", "stand", "box")  # 피트 레인 이름에 들어가는 말 (Pit Lane, Voie des stands …)
 WALL = {"wall": (2.0, 0.3), "retaining_wall": (2.0, 0.4), "fence": (2.0, 0.05), "guard_rail": (0.8, 0.1), "hedge": (1.5, 0.8)}
 MAX_TREES = 3000
+CONIFER_SHARE = {"monza": 0.4, "monaco": 0.15}  # 침엽수 비율 (가정: 몬차 공원 숲 / 지중해 시가지)
+STAND_ROOF_GAP = 3.5  # 관중석 맨 뒤 좌석 위 지붕 높이 m (가정)
+STAND_ROOF_MIN_AREA = 150.0  # 이보다 넓은 관중석만 지붕을 씌움 (가정: 작은 관중석은 대개 지붕이 없다)
+CATCH_FENCE_H = 4.0  # 관중석 앞 철망 높이 m (가정)
 
 
 def outer_rings(el, to_xy):
@@ -116,24 +121,65 @@ class MeshBuilder:
     def __init__(self):
         self.bm = bmesh.new()
 
-    def prism(self, poly, base, tops):
-        """바닥 윤곽 poly, 바닥 높이 base, 꼭짓점마다 윗면 높이 tops 인 기둥"""
+    def prism(self, poly, base, tops, side_mat=0, top_mat=1, top_uv=None, side_tile=(6.0, 3.2)):
+        """
+        바닥 윤곽 poly, 바닥 높이 base, 꼭짓점마다 윗면 높이 tops 인 기둥.
+        옆면 UV: (둘레를 따라 잰 거리 / 6 m, 높이 / 3.2 m) → 외벽 질감의 창문이 층마다 한 줄.
+        윗면 UV: top_uv(x, y) (없으면 위에서 8 m 마다 반복). 재질 번호: 옆면 side_mat, 윗면 top_mat.
+        """
         if area(poly) < 0:  # 반시계 방향으로 통일
             poly, tops = poly[::-1], tops[::-1]
+        uvl = self.bm.loops.layers.uv.verify()
+        top_uv = top_uv or (lambda x, y: (x / 8, y / 8))
         bot = [self.bm.verts.new((x, y, base)) for x, y in poly]
         top = [self.bm.verts.new((x, y, t)) for (x, y), t in zip(poly, tops)]
         n = len(poly)
         try:
             f = self.bm.faces.new(top)
-            bmesh.ops.triangulate(self.bm, faces=[f])  # 경사 윗면(관중석)은 평면이 아니므로 삼각형으로
-            self.bm.faces.new(list(reversed(bot)))
+            tris = bmesh.ops.triangulate(self.bm, faces=[f])["faces"]  # 경사 윗면(관중석)은 평면이 아니므로 삼각형으로
+            for tf in tris:
+                tf.material_index = top_mat
+                for lp in tf.loops:
+                    lp[uvl].uv = top_uv(lp.vert.co.x, lp.vert.co.y)
+            fb = self.bm.faces.new(list(reversed(bot)))
+            fb.material_index = side_mat
         except ValueError:
             pass
+        su, sv = side_tile
+        perim = [0.0]
         for k in range(n):
+            perim.append(perim[-1] + math.dist(poly[k], poly[(k + 1) % n]))
+        for k in range(n):
+            k1 = (k + 1) % n
             try:
-                self.bm.faces.new((bot[k], bot[(k + 1) % n], top[(k + 1) % n], top[k]))
+                f = self.bm.faces.new((bot[k], bot[k1], top[k1], top[k]))
             except ValueError:
-                pass
+                continue
+            f.material_index = side_mat
+            u0, u1 = perim[k] / su, perim[k + 1] / su
+            for lp, val in zip(f.loops, ((u0, 0), (u1, 0), (u1, (tops[k1] - base) / sv), (u0, (tops[k] - base) / sv))):
+                lp[uvl].uv = val
+
+    def fence(self, line, zfun, height, tile=3.0):
+        """세로로 선 철망 띠 (투명 질감, tile m 마다 반복)"""
+        if len(line) < 2:
+            return
+        uvl = self.bm.loops.layers.uv.verify()
+        d = 0.0
+        prev = None
+        for (x0, y0), (x1, y1) in zip(line, line[1:]):
+            z0, z1 = zfun(x0, y0), zfun(x1, y1)
+            L = math.dist((x0, y0), (x1, y1))
+            vs = [self.bm.verts.new(v) for v in ((x0, y0, z0), (x1, y1, z1), (x1, y1, z1 + height), (x0, y0, z0 + height))]
+            f = self.bm.faces.new(vs)
+            for lp, val in zip(f.loops, ((d / tile, 0), ((d + L) / tile, 0), ((d + L) / tile, height / tile), (d / tile, height / tile))):
+                lp[uvl].uv = val
+            d += L
+            prev = vs  # noqa: F841
+
+    def column(self, x, y, z0, z1, r=0.25):
+        sq = [(x - r, y - r), (x + r, y - r), (x + r, y + r), (x - r, y + r)]
+        self.prism(sq, z0, [z1] * 4, 0, 0)
 
     def ribbon(self, line, width, zfun, lift):
         """선을 따라가는 띠 (도로·부두), 높이는 zfun(x, y) + lift"""
@@ -148,11 +194,17 @@ class MeshBuilder:
             nx, ny = -ty / L * width / 2, tx / L * width / 2
             lv.append(self.bm.verts.new((x + nx, y + ny, zfun(x + nx, y + ny) + lift)))
             rv.append(self.bm.verts.new((x - nx, y - ny, zfun(x - nx, y - ny) + lift)))
+        uvl = self.bm.loops.layers.uv.verify()
+        d = [0.0]
+        for a, b in zip(line, line[1:]):
+            d.append(d[-1] + math.dist(a, b))
         for i in range(len(line) - 1):
             try:
-                self.bm.faces.new((rv[i], rv[i + 1], lv[i + 1], lv[i]))
+                f = self.bm.faces.new((rv[i], rv[i + 1], lv[i + 1], lv[i]))
             except ValueError:
-                pass
+                continue
+            for lp, val in zip(f.loops, ((0, d[i] / 4), (0, d[i + 1] / 4), (width / 4, d[i + 1] / 4), (width / 4, d[i] / 4))):
+                lp[uvl].uv = val
 
     def wall(self, line, height, thick, zfun):
         if len(line) < 2:
@@ -170,24 +222,44 @@ class MeshBuilder:
             for k in range(3):
                 self.bm.faces.new((r1[k], r1[k + 1], r2[k + 1], r2[k]))
 
-    def tree(self, x, y, z, scale):
-        """나무: 사각 줄기 + 육각 원뿔 잎 (면 약 12개)"""
-        tr, th, cr, ch = 0.25 * scale, 2.5 * scale, 2.8 * scale, 6.5 * scale
-        trunk = [self.bm.verts.new((x + tr * math.cos(a), y + tr * math.sin(a), z)) for a in (0, math.pi / 2, math.pi, 3 * math.pi / 2)]
-        ttop = [self.bm.verts.new((v.co.x, v.co.y, z + th)) for v in trunk]
+    def trunk(self, x, y, z, h, r):
+        """나무 줄기: 사각 기둥 (4면)"""
+        b = [self.bm.verts.new((x + r * math.cos(a), y + r * math.sin(a), z)) for a in (0, math.pi / 2, math.pi, 3 * math.pi / 2)]
+        t = [self.bm.verts.new((v.co.x, v.co.y, z + h)) for v in b]
         for k in range(4):
-            self.bm.faces.new((trunk[k], trunk[(k + 1) % 4], ttop[(k + 1) % 4], ttop[k]))
-        ring = [self.bm.verts.new((x + cr * math.cos(2 * math.pi * k / 6), y + cr * math.sin(2 * math.pi * k / 6), z + th * 0.8)) for k in range(6)]
-        apex = self.bm.verts.new((x, y, z + th + ch))
+            self.bm.faces.new((b[k], b[(k + 1) % 4], t[(k + 1) % 4], t[k]))
+
+    def conifer(self, x, y, z, scale):
+        """침엽수 잎: 두 층으로 겹친 육각 원뿔 (14면)"""
+        for z0, r, h in ((z + 1.6 * scale, 2.6 * scale, 4.5 * scale), (z + 4.2 * scale, 1.9 * scale, 4.0 * scale)):
+            ring = [self.bm.verts.new((x + r * math.cos(2 * math.pi * k / 6), y + r * math.sin(2 * math.pi * k / 6), z0)) for k in range(6)]
+            apex = self.bm.verts.new((x, y, z0 + h))
+            for k in range(6):
+                self.bm.faces.new((ring[k], ring[(k + 1) % 6], apex))
+            self.bm.faces.new(list(reversed(ring)))
+
+    def broadleaf(self, x, y, z, scale, rot):
+        """활엽수 잎: 아래위가 납작한 육각 덩어리 (24면) — 둥근 수관 흉내"""
+        r, zc = 3.0 * scale, z + 2.4 * scale + 2.6 * scale
+        lo = [self.bm.verts.new((x + 0.75 * r * math.cos(rot + 2 * math.pi * k / 6), y + 0.75 * r * math.sin(rot + 2 * math.pi * k / 6), zc - 1.4 * scale)) for k in range(6)]
+        mid = [self.bm.verts.new((x + r * math.cos(rot + math.pi / 6 + 2 * math.pi * k / 6), y + r * math.sin(rot + math.pi / 6 + 2 * math.pi * k / 6), zc + 0.4 * scale)) for k in range(6)]
+        top = self.bm.verts.new((x, y, zc + 2.6 * scale))
+        bot = self.bm.verts.new((x, y, zc - 2.4 * scale))
         for k in range(6):
-            self.bm.faces.new((ring[k], ring[(k + 1) % 6], apex))
-        self.bm.faces.new(list(reversed(ring)))
+            k1 = (k + 1) % 6
+            self.bm.faces.new((bot, lo[k1], lo[k]))  # 아래
+            self.bm.faces.new((lo[k], lo[k1], mid[k]))  # 옆 (아래 띠)
+            self.bm.faces.new((lo[k1], mid[k1], mid[k]))  # 옆 (위 띠)
+            self.bm.faces.new((mid[k], mid[k1], top))  # 위
 
     def finish(self, name, mat, parent, smooth=False):
         if not self.bm.faces:
             self.bm.free()
             return None
-        obj = mesh_object(name, self.bm, mat, parent)
+        mats = mat if isinstance(mat, (list, tuple)) else [mat]
+        obj = mesh_object(name, self.bm, mats[0], parent)
+        for m in mats[1:]:
+            obj.data.materials.append(m)
         for p in obj.data.polygons:
             p.use_smooth = smooth
         return obj
@@ -214,22 +286,39 @@ def build(track_id: str):
             "coords": "data (x,y) m = Blender (X,Y) = Three.js (x, 0, -y)",
         },
     )
+    tex = make_textures()
     mats = {
-        "light": material("Building_Light", "#e8e2d6", 0.8),
-        "grey": material("Building_Grey", "#a9adb3", 0.8),
-        "seats": material("Grandstand_Seats", "#3a5f8f", 0.6),
-        "concrete": material("Grandstand_Concrete", "#b9b6ae", 0.85),
-        "road": material("Road", "#55585e", 0.9),
-        "pit": material("PitLane", "#46494f", 0.85),
+        "light": textured_material("Facade_Light", tex["facade_light"], 0.8),
+        "warm": textured_material("Facade_Warm", tex["facade_warm"], 0.8),
+        "white": textured_material("Facade_White", tex["facade_white"], 0.75),
+        "grey": textured_material("Facade_Industrial", tex["industrial"], 0.6, metallic=0.3),
+        "roof": material("Roof", "#6b6e73", 0.85),
+        "roof_tile": material("Roof_Terracotta", "#a5573c", 0.8),
+        "seats": textured_material("Grandstand_Seats", tex["seats"], 0.6),
+        "concrete": textured_material("Grandstand_Concrete", tex["concrete"], 0.85),
+        "stand_roof": material("Grandstand_Canopy", "#d9dce0", 0.4, 0.5),
+        "steel": material("Grandstand_Steel", "#7c828a", 0.45, 0.7),
+        "fence": textured_material("Venue_Catch_Fence", tex["fence"], 0.5, alpha=True, metallic=0.6),
+        "road": textured_material("Road", tex["asphalt"], 0.9),
+        "pit": textured_material("PitLane", tex["asphalt"], 0.85),
         "trunk": material("Tree_Trunk", "#5a4330", 0.9),
-        "crown": material("Tree_Crown", "#2f6b2f", 0.9),
+        "crown": material("Tree_Crown_Conifer", "#28552c", 0.9),
+        "crown_broad": material("Tree_Crown_Broadleaf", "#4f8a37", 0.9),
         "water": material("Water", "#2b6f9e", 0.15),
         "pier": material("Pier", "#c2bdb2", 0.8),
         "wall": material("Wall", "#cfcfcf", 0.7),
         "hedge": material("Hedge", "#3d6b2c", 0.9),
     }
-    B = {k: MeshBuilder() for k in ("buildings_light", "buildings_grey", "stands", "stand_walls", "roads", "pit", "trunks", "crowns", "water", "piers", "walls", "hedges")}
-    counts = {"buildings": 0, "grandstands": 0, "roads": 0, "pit": 0, "trees_osm": 0, "trees_forest": 0, "walls": 0}
+    B = {
+        k: MeshBuilder()
+        for k in (
+            "buildings_light", "buildings_warm", "buildings_white", "buildings_grey", "stands", "stand_roofs", "stand_steel", "fences",
+            "roads", "pit", "trunks", "crowns", "crowns_broad", "water", "piers", "walls", "hedges",
+        )
+    }
+    counts = {"buildings": 0, "grandstands": 0, "stand_roofs": 0, "roads": 0, "pit": 0, "trees_osm": 0, "trees_forest": 0, "walls": 0}
+    # 외벽 색 종류 (OSM 에 색 정보가 거의 없음 → 건물 번호로 골고루 섞는 연출, 가정)
+    facade_kinds = ("buildings_light", "buildings_white") if track_id == "monza" else ("buildings_warm", "buildings_white", "buildings_light")
     rng = random.Random(42)  # 숲 나무 배치를 매번 같게
     forests = []
     trees = []
@@ -259,10 +348,33 @@ def build(track_id: str):
                     ds = [track_dist(x, y) for x, y in poly]
                     lo_d, hi_d = min(ds), max(ds)
                     tops = [base + 0.2 + GRANDSTAND_LOW + (H - GRANDSTAND_LOW) * ((d - lo_d) / (hi_d - lo_d + 1e-6)) for d in ds]
-                    B["stands"].prism(poly, base, tops)
+                    # 좌석 질감: 트랙에서 멀어지는 방향(g)으로 0.8 m 마다 한 줄, 옆으로 4 m 에 좌석 8개
+                    i_lo, i_hi = ds.index(lo_d), ds.index(hi_d)
+                    gx, gy = poly[i_hi][0] - poly[i_lo][0], poly[i_hi][1] - poly[i_lo][1]
+                    gl = math.hypot(gx, gy) or 1.0
+                    gx, gy = gx / gl, gy / gl
+                    seat_uv = lambda x, y, gx=gx, gy=gy: ((-gy * x + gx * y) / 4.0, (gx * x + gy * y) / 0.8)  # noqa: E731
+                    B["stands"].prism(poly, base, tops, side_mat=1, top_mat=0, top_uv=seat_uv)
                     counts["grandstands"] += 1
+                    # 큰 관중석: 맨 뒤쪽 기둥 + 평평한 지붕 (가정 구조)
+                    if abs(area(poly)) > STAND_ROOF_MIN_AREA:
+                        zr = max(tops) + STAND_ROOF_GAP
+                        B["stand_roofs"].prism(poly, zr, [zr + 0.35] * len(poly), 0, 0)
+                        back = [(x, y) for (x, y), d in zip(poly, ds) if d > hi_d - 0.25 * (hi_d - lo_d)]
+                        for x, y in back[:6]:
+                            B["stand_steel"].column(x, y, base, zr)
+                        counts["stand_roofs"] += 1
+                    # 트랙 쪽 가장자리(맨 앞줄 선)에 철망 펜스
+                    n_ = len(poly)
+                    for k in range(n_):
+                        k1 = (k + 1) % n_
+                        if ds[k] < lo_d + 2.0 and ds[k1] < lo_d + 2.0 and math.dist(poly[k], poly[k1]) > 2:
+                            B["fences"].fence(densify([poly[k], poly[k1]], 4), lambda x, y: ground(x, y) - 0.2, CATCH_FENCE_H)
                 else:
-                    kind = "buildings_grey" if t.get("building") in ("industrial", "warehouse", "service", "shed", "garage", "garages", "roof") else "buildings_light"
+                    if t.get("building") in ("industrial", "warehouse", "service", "shed", "garage", "garages", "roof"):
+                        kind = "buildings_grey"
+                    else:
+                        kind = facade_kinds[el["id"] % len(facade_kinds)]
                     B[kind].prism(poly, base, [base + 0.2 + H] * len(poly))
                     counts["buildings"] += 1
             continue
@@ -342,22 +454,30 @@ def build(track_id: str):
     if len(trees) > MAX_TREES:  # 웹에서 가볍게: 고르게 솎아낸다
         rng.shuffle(trees)
         trees = trees[:MAX_TREES]
+    conifer_share = CONIFER_SHARE.get(track_id, 0.3)
     for x, y, sc in trees:
-        z = ground(x, y)
-        B["trunks"].tree(x, y, z - 0.1, sc)
+        z = ground(x, y) - 0.1
+        if rng.random() < conifer_share:
+            B["trunks"].trunk(x, y, z, 2.0 * sc, 0.22 * sc)
+            B["crowns"].conifer(x, y, z, sc)
+        else:
+            B["trunks"].trunk(x, y, z, 2.8 * sc, 0.28 * sc)
+            B["crowns_broad"].broadleaf(x, y, z, sc, rng.uniform(0, math.pi))
 
-    # 나무 메시는 줄기·잎을 한 번에 만들었으므로 재질을 면마다 나눈다 (줄기 4면 + 잎 7면)
     objs = []
-    tree_obj = B["trunks"].finish("Venue_Trees", mats["trunk"], root)
-    if tree_obj:
-        tree_obj.data.materials.append(mats["crown"])
-        for p in tree_obj.data.polygons:
-            p.material_index = 0 if (p.index % 11) < 4 else 1
-        objs.append(tree_obj)
+    roof_mat = mats["roof_tile"] if track_id == "monaco" else mats["roof"]
     for key, name, mat in (
-        ("buildings_light", "Venue_Buildings", mats["light"]),
-        ("buildings_grey", "Venue_Buildings_Industrial", mats["grey"]),
-        ("stands", "Venue_Grandstands", mats["seats"]),
+        ("trunks", "Venue_Trees_Trunks", mats["trunk"]),
+        ("crowns", "Venue_Trees_Conifer", mats["crown"]),
+        ("crowns_broad", "Venue_Trees_Broadleaf", mats["crown_broad"]),
+        ("buildings_light", "Venue_Buildings", [mats["light"], roof_mat]),
+        ("buildings_warm", "Venue_Buildings_Warm", [mats["warm"], roof_mat]),
+        ("buildings_white", "Venue_Buildings_White", [mats["white"], roof_mat]),
+        ("buildings_grey", "Venue_Buildings_Industrial", [mats["grey"], mats["roof"]]),
+        ("stands", "Venue_Grandstands", [mats["seats"], mats["concrete"]]),
+        ("stand_roofs", "Venue_Grandstand_Roofs", mats["stand_roof"]),
+        ("stand_steel", "Venue_Grandstand_Columns", mats["steel"]),
+        ("fences", "Venue_Catch_Fences", mats["fence"]),
         ("roads", "Venue_Roads", mats["road"]),
         ("pit", "Venue_PitLane", mats["pit"]),
         ("water", "Venue_Water", mats["water"]),
@@ -368,8 +488,6 @@ def build(track_id: str):
         o = B[key].finish(name, mat, root)
         if o:
             objs.append(o)
-    B["stand_walls"].bm.free()
-    B["crowns"].bm.free()
     counts["trees_total"] = len(trees)
     return counts
 

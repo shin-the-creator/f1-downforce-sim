@@ -18,7 +18,7 @@
   Chassis               차고 (position.y), 바퀴는 따라 움직이지 않음
   Wheel_FL/FR/RL/RR     바퀴 (rotation.z = 굴러감)
   Anchor_*              힘 화살표 부착점
-  색 구역: 모든 부품에 extras.colorZone (body, accent, flap, carbon, helmet, rim, tyre, fixed)
+  색 구역: 모든 부품에 extras.colorZone (body, accent, flap, carbon, helmet, rim, tyre, tyreBand, fixed)
 
 실행:  python tools/blender/build_car.py   (bpy 4.2, Python 3.11)
 """
@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 import bpy
+import bmesh  # noqa: E402  (bpy 다음에 불러와야 함)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (  # noqa: E402
@@ -38,6 +39,7 @@ from common import (  # noqa: E402
     finish,
     loft2,
     material,
+    mesh_object,
     plate,
     reset_scene,
     side_plate,
@@ -72,9 +74,46 @@ COLOR_ZONES = {
     "Helmet": "helmet",
     "Rim": "rim",
     "Tyre": "tyre",
+    "Tyre_Band": "tyreBand",  # 타이어 옆면 컴파운드 띠
     "Inlet_Dark": "fixed",  # 흡입구·조종석 (색 고정)
     "Rain_Light": "fixed",
+    "Exhaust_Metal": "fixed",
+    "Mirror_Glass": "fixed",
 }
+CAR_NUMBER = "27"  # 가상 차량 번호 (실제 팀·드라이버와 무관)
+
+
+def annulus_y(name, r0, r1, y, mat, parent, segments=40):
+    """y = 일정한 면 위의 고리 (타이어 옆면 띠): 안 반지름 r0, 바깥 반지름 r1"""
+    bm = bmesh.new()
+    inner = [bm.verts.new((r0 * math.cos(2 * math.pi * k / segments), y, r0 * math.sin(2 * math.pi * k / segments))) for k in range(segments)]
+    outer = [bm.verts.new((r1 * math.cos(2 * math.pi * k / segments), y, r1 * math.sin(2 * math.pi * k / segments))) for k in range(segments)]
+    for k in range(segments):
+        k1 = (k + 1) % segments
+        bm.faces.new((inner[k], outer[k], outer[k1], inner[k1]))
+    return mesh_object(name, bm, mat, parent)
+
+
+def number_mesh(name, text, size, mat, parent, location, rotation):
+    """숫자 글자(Blender 기본 글꼴)를 메시로 바꿔 붙인다. 두께 2 mm"""
+    cu = bpy.data.curves.new(name + "_Curve", "FONT")
+    cu.body = text
+    cu.size = size
+    cu.extrude = 0.001
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    tmp = bpy.data.objects.new(name + "_Tmp", cu)
+    bpy.context.scene.collection.objects.link(tmp)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+    bpy.data.objects.remove(tmp)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    obj.parent = parent
+    obj.location = location
+    obj.rotation_euler = rotation
+    return obj
 
 
 def build() -> None:
@@ -88,6 +127,9 @@ def build() -> None:
     rim_c = material("Rim", "#8a9099", 0.3, 0.85)
     helmet_c = material("Helmet", "#f5c518", 0.3)
     red = material("Rain_Light", "#e11d2a", 0.3)
+    band_c = material("Tyre_Band", "#f2d21b", 0.6)  # 기본 띠 색 (가정, UI 에서 바꿀 수 있음)
+    metal = material("Exhaust_Metal", "#6b6258", 0.35, 0.9)
+    glass = material("Mirror_Glass", "#9fb4c8", 0.05, 0.9)
 
     car = empty("Car", extras={"role": "carRoot", "note": "가상 디자인. 원점 = 앞·뒤 차축 가운데의 지면"})
     ch = empty("Chassis", (0, 0, REF_RIDE_HEIGHT), car, {"role": "rideHeight", "axis": "y", "refRideHeight_m": REF_RIDE_HEIGHT})
@@ -120,6 +162,10 @@ def build() -> None:
     parts.append(plate("Cockpit_Opening", [(0.78, 0.0), (0.66, 0.19), (0.10, 0.25), (-0.05, 0.22), (-0.05, -0.22), (0.10, -0.25), (0.66, -0.19)], 0.655, 0.672, dark, ch))
     parts.append(loft2("Helmet", [(0.32, 0.02, 0.80, 0.76, 2, 2), (0.27, 0.10, 0.88, 0.68, 2, 2), (0.15, 0.125, 0.90, 0.66, 2, 2), (0.03, 0.10, 0.87, 0.68, 2, 2), (-0.02, 0.02, 0.80, 0.74, 2, 2)], helmet_c, ch, 16))
     parts.append(box("Helmet_Visor", (0.265, 0, 0.835), (0.05, 0.19, 0.028), dark, ch))
+    # 운전대 (조종석 앞쪽, 위에서 보이는 정도) + 양쪽 손잡이
+    parts.append(box("Steering_Wheel", (0.56, 0, 0.705), (0.035, 0.24, 0.10), carbon, ch))
+    for s in (1, -1):
+        parts.append(box(f"Steering_Grip_{'L' if s > 0 else 'R'}", (0.55, s * 0.13, 0.705), (0.05, 0.035, 0.12), dark, ch))
 
     # ── 엔진 커버 (에어박스 → 기어박스·충돌 구조물까지) ──
     parts.append(
@@ -141,6 +187,11 @@ def build() -> None:
         )
     )
     parts.append(box("Airbox_Inlet", (-0.07, 0, 0.865), (0.012, 0.14, 0.09), dark, ch))
+    # 롤 후프 위 온보드 카메라(T 카메라) — 에어박스 윗면에 붙음
+    parts.append(box("TCam", (-0.10, 0, 0.965), (0.12, 0.07, 0.035), white, ch))
+    parts.append(box("TCam_Stem", (-0.10, 0, 0.94), (0.03, 0.02, 0.03), carbon, ch))
+    # 배기구 (기어박스 위, 리어 윙 기둥 사이) + 끝 테두리
+    parts.append(tube("Exhaust", [(-2.20, 0, 0.345), (-2.52, 0, 0.36)], 0.042, metal, ch, 12))
     # 샤크핀 (엔진 커버 위 세로 판)
     parts.append(side_plate("Shark_Fin", [(-0.45, 0.91), (-0.45, 0.96), (-1.85, 0.66), (-1.85, 0.46)], -0.004, 0.004, teal, ch))
     parts.append(box("Rain_Light", (-2.47, 0, 0.27), (0.02, 0.07, 0.035), red, ch))
@@ -166,9 +217,15 @@ def build() -> None:
         )
         parts.append(box(f"Sidepod_Inlet_{side}", (0.565, yc, 0.37), (0.01, 0.22, 0.20), dark, ch))
         parts.append(side_plate(f"Stripe_Pod_{side}", [(0.30, 0.47), (-0.60, 0.36), (-0.60, 0.33), (0.30, 0.43)], s * 0.728, s * 0.731, white, ch))
+        # 사이드포드 윗면 냉각 루버 (가는 틈 4줄): 윗면 높이를 단면 표에서 선형 보간
+        for k, xl in enumerate((-0.20, -0.30, -0.40, -0.50)):
+            zt = 0.48 + (xl + 0.10) / -0.60 * (0.38 - 0.48)
+            yl = s * (0.56 + (xl + 0.10) / -0.60 * (0.52 - 0.56))
+            parts.append(box(f"Sidepod_Louvre_{side}_{k}", (xl, yl, zt - 0.004), (0.025, 0.14, 0.012), dark, ch))
         # 미러 (지지대 + 하우징)
         parts.append(tube(f"Mirror_Stalk_{side}", [(0.58, s * 0.36, 0.62), (0.58, s * 0.50, 0.68)], 0.010, carbon, ch))
         parts.append(box(f"Mirror_{side}", (0.56, s * 0.55, 0.69), (0.06, 0.13, 0.05), teal, ch))
+        parts.append(box(f"Mirror_Glass_{side}", (0.528, s * 0.55, 0.69), (0.006, 0.11, 0.036), glass, ch))
 
     # ── 헤일로: 앞 기둥 + 헬멧을 감싸는 고리, 뒤쪽 두 다리는 모노코크에 고정 ──
     parts.append(tube("Halo_Pillar", [(0.80, 0, 0.63), (0.73, 0, 0.84), (0.63, 0, 0.92)], 0.028, carbon, ch))
@@ -184,6 +241,10 @@ def build() -> None:
     parts.append(plate("Diffuser_Ramp", [(0.0, 0.52), (-0.55, 0.52), (-0.55, -0.52), (0.0, -0.52)], 0.0, 0.008, carbon, diff))
     for k, y in enumerate((0.52, 0.22, -0.22, -0.52)):
         parts.append(side_plate(f"Diffuser_Fence_{k}", [(0.0, 0.0), (-0.55, 0.0), (-0.55, 0.17), (0.0, 0.03)], y - 0.004, y + 0.004, carbon, diff))
+    # 바닥 앞쪽 펜스 (공기 흐름을 바깥으로 돌리는 세로 판, 좌우 2장씩)
+    for side, s in (("L", 1), ("R", -1)):
+        for k, y in enumerate((0.38, 0.50)):
+            parts.append(side_plate(f"Floor_Fence_{side}_{k}", [(1.15, 0.012), (0.75, 0.012), (0.75, 0.10), (1.10, 0.07)], s * y - 0.003, s * y + 0.003, carbon, ch))
     empty("Anchor_Floor", (-0.6, 0, 0.0), ch, {"role": "anchor", "part": "floor"})
 
     # ── 프런트 윙: 메인플레인(고정) + 플랩 2장(회전), 엔드플레이트에 끼워짐 ──
@@ -216,6 +277,11 @@ def build() -> None:
         parts.append(side_plate(f"RearWing_Endplate_{side}", [(-1.98, 0.99), (-2.60, 0.99), (-2.60, 0.55), (-2.42, 0.46), (-2.10, 0.56)], s * RW_SPAN, s * (RW_SPAN + 0.012), white, ch))
         # 스완넥 기둥 (좌우 두 장): 충돌 구조물 윗면 → 메인플레인 아랫면
         parts.append(side_plate(f"RearWing_Pylon_{side}", [(-2.05, 0.33), (-2.28, 0.33), (-2.32, 0.80), (-2.16, 0.80)], s * 0.05 - 0.005, s * 0.05 + 0.005, carbon, ch))
+    # DRS 작동기 (메인플레인 위 가운데 작은 기둥)
+    parts.append(box("RearWing_Actuator", (-2.27, 0, 0.86), (0.07, 0.025, 0.06), carbon, ch))
+    # 차량 번호: 엔진 커버 양옆(샤크핀 판 위)
+    for side, s in (("L", 1), ("R", -1)):
+        parts.append(number_mesh(f"Number_{side}", CAR_NUMBER, 0.12, white, ch, (-1.42, s * 0.0055, 0.675), (math.pi / 2, 0, math.pi if s > 0 else 0)))
     empty("Anchor_RearWing", (-2.25, 0, 0.88), ch, {"role": "anchor", "part": "rearWing"})
     empty("Anchor_CoG", (0.0, 0, 0.30), ch, {"role": "anchor", "part": "centerOfGravity"})
 
@@ -225,6 +291,11 @@ def build() -> None:
         parts.append(tyre(f"Tyre_{name}", (0, 0, 0), TYRE_R, RIM_R, w, tyre_c, wheel))
         parts.append(cylinder_y(f"Rim_{name}", (0, 0, 0), RIM_R, w * 0.9, rim_c, wheel, 24))
         parts.append(cylinder_y(f"WheelCover_{name}", (0, s * w * 0.46, 0), RIM_R * 0.97, 0.01, carbon, wheel, 24))
+        # 타이어 옆면 컴파운드 띠 (바깥쪽 면)
+        parts.append(annulus_y(f"TyreBand_{name}", TYRE_R * 0.80, TYRE_R * 0.84, s * (w / 2 + 0.002), band_c, wheel))
+        # 브레이크 덕트 (휠 안쪽, Chassis 에 고정 — 바퀴와 함께 돌지 않음)
+        bx = x
+        parts.append(box(f"BrakeDuct_{name}", (bx, s * (HALF_TRACK - w / 2 - 0.045), ZW), (0.32 if x > 0 else 0.26, 0.05, 0.30), carbon, ch))
         # 서스펜션 (Chassis 기준 좌표): 위·아래 위시본, 푸시로드(앞)·풀로드(뒤), 타이로드
         yu = s * (HALF_TRACK - w / 2 - 0.03)
         zu, zl = ZW + 0.16, ZW - 0.17

@@ -4,3 +4,5 @@ dist/
 __pycache__/
 .venv-blender/
 tools/blender/_tex/
+tools/blender/_polyhaven/
+tools/blender/_out/

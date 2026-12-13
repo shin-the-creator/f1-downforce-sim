@@ -11,6 +11,8 @@
 | `textures.py` | `tools/blender/_tex/*.png` — 아스팔트·고무·잔디·자갈·콘크리트·외벽·좌석·철망 질감을 코드로 생성 (빌드 때 자동 실행, glb 안에 포함) |
 | `render_venue.py` | `docs/images/venue_*.jpg` — 서킷 + 경기장 + 차 미리보기 |
 | `render_preview.py` | `docs/images/car_*.jpg`, `check_*.jpg` — 차 미리보기와 윙·디퓨저 각도 확인 그림 |
+| `fetch_polyhaven.py` | Poly Haven(CC0) 2K PBR 질감·HDRI·소품 모델을 `tools/blender/_polyhaven/` 에 내려받음 (약 0.7 GB, git 제외) |
+| `render_realistic.py` | `docs/images/real_*.jpg` — **실사 렌더 전용 장면**: 기존 glb 를 그대로 불러와 베벨·실차 재질·Poly Haven 질감·소품·HDRI 조명을 얹고 Cycles 로 렌더 (`real_check_*.jpg` 는 겹침·뜬 곳 확인용 점토 렌더). `.blend` 는 `tools/blender/_out/` |
 | `render_track.py` | `docs/images/track_*.jpg` — 서킷 전체, 첫 시케인, 메인 직선, 출발선 위의 차, 출발 그리드, 런오프 |
 
 ## 실행
@@ -84,3 +86,23 @@ Blender 프로그램이 있으면 `blender --background --python tools/blender/b
   물리 모델은 윙을 날개 한 장(받음각)으로 계산하므로, 3D 의 플랩 각도는 그 받음각을 눈에 보이게 표현한 것이다.
 - 서킷 형상은 TUM racetrack-database (LGPL-3.0, OpenStreetMap 기반) 중심선과 트랙 폭.
   연석은 곡률로 자동 배치한 연출용이고, 관중석은 가상 구조물이다. 고저차는 없다(평평하다고 가정).
+
+## 실사 렌더 (render_realistic.py)
+
+웹 앱용 모델(`public/models/*.glb`)은 **바꾸지 않는다.** 이 스크립트는 그 모델을 불러온 뒤 렌더 장면에서만 품질을 올린다.
+
+| 단계 | 내용 |
+|---|---|
+| 1. 장면 파악 | 물체를 자동차 / 도로 / 지형 / 배경 으로 분류해 목록 출력 (`_out/scene_report.md`) |
+| 2. 디테일 보정 | 방호벽·연석·갠트리·건물·관중석·차의 작은 상자 부품에 Bevel 모디파이어 + Shade Smooth. 차 재질: 도장 클리어코트, 카본, 금속 림, 고무 타이어, 틴트 바이저 유리(투과), 거울, 후미등 발광 |
+| 3. PBR 질감 | Poly Haven 2K: `asphalt_track`, `grass_ground`(초록 틴트), `floor_pebbles_01`, `concrete_wall_004`, `concrete_pavement`, `clay_roof_tiles`. 실제 크기(m) 기준 박스 투영 + 큰 노이즈로 반복 무늬 완화 |
+| 4. 소품 | 바위·덤불·풀·고사리·나무·타이어 벽·콘크리트 바리케이드·가로등 (Poly Haven). 위에서 광선을 쏴 **지형에 맞을 때만** 그 높이에 배치 → 뜨지 않고 도로·건물 위에 놓이지 않음. 기존 단순 나무는 지우지 않고 렌더에서만 숨긴 뒤 같은 자리·높이에 실사 나무 |
+| 5. 조명 | 기본 조명 정리, HDRI `kloofendal_48d_partly_cloudy_puresky`, Cycles + 노이즈 제거, AgX |
+
+소품 위치·타이어 벽·바리케이드는 **연출(가정)**이며 실제 서킷 배치 자료가 아니다. 에셋 출처: Poly Haven (CC0, https://polyhaven.com).
+Sketchfab 모델은 내려받기에 계정 API 토큰이 필요하고 모델마다 라이선스(CC-BY·비상업 등)가 달라 넣지 않았다.
+
+```bash
+.venv-blender/bin/python tools/blender/fetch_polyhaven.py
+SAMPLES=64 .venv-blender/bin/python tools/blender/render_realistic.py      # 빠른 확인: SAMPLES=8 SCALE=50
+```

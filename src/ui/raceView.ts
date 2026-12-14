@@ -40,6 +40,7 @@ export function mountRace(root: HTMLElement): void {
         <button class="chip" data-race-view="side">옆에서</button>
         <button class="chip" data-race-view="top">위에서</button>
       </div>
+      <p class="muted" style="margin:6px 0 0;font-size:0.85rem">마우스: 오른쪽 버튼을 누른 채 끌면 차 둘레를 돌려 보고, 휠로 확대·축소합니다 (위 시점 버튼을 누르면 자동 카메라로 돌아감). 터치: 한 손가락 회전, 두 손가락 확대·축소.</p>
       <div class="viewer" id="race-viewer" style="margin-top:10px"><div class="muted viewer-msg" id="race-msg">3D 모델 불러오는 중…</div></div>
       <div class="chips" style="margin-top:10px;align-items:center">
         <button class="chip" id="race-play" disabled>▶ 재생</button>
@@ -54,6 +55,8 @@ export function mountRace(root: HTMLElement): void {
         <button class="seg-btn" data-race-line="fixed" title="한 바퀴 곡률 제곱 합을 줄인 고정 선 (셋업·분석 화면과 같은 선)">고정 근사 라인</button>
       </div>
       <p class="muted" id="race-line" style="margin:6px 0 0"></p>
+      <label class="muted" style="display:block;margin-top:6px"><input type="checkbox" id="race-guide" checked /> 주행 가이드 표시
+        (차 앞 도로의 띠, 지금 주행선을 따라감 · <span style="color:#e5484d">■</span> 제동 <span style="color:#f5b524">■</span> 코너 <span style="color:#34d17a">■</span> 가속·최고 속도 — 랩 계산의 주행 상태)</label>
       <p id="race-stat" style="margin:6px 0 0;font-variant-numeric:tabular-nums"></p>
       <p class="muted" id="race-info" style="margin:6px 0 0"></p>
       <div class="note"><span id="race-setup"></span>
@@ -201,6 +204,7 @@ export function mountRace(root: HTMLElement): void {
     if (!viewer || !lap) return;
     const sm = sampleLap(lap, time);
     time = sm.time;
+    viewer.updateGuide(lap, sm.distance);
     viewer.showSample(sm, followDt);
     const T = lapDuration(lap);
     $('race-stat').textContent =
@@ -256,7 +260,7 @@ export function mountRace(root: HTMLElement): void {
     b.addEventListener('click', () => void show(b.dataset.raceCircuit as CircuitId)),
   );
   root.querySelectorAll<HTMLButtonElement>('[data-race-view]').forEach((b) =>
-    b.addEventListener('click', () => viewer?.setView(b.dataset.raceView as CameraView)),
+    b.addEventListener('click', () => viewer?.selectView(b.dataset.raceView as CameraView)),
   );
   root.querySelectorAll<HTMLButtonElement>('[data-race-line]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -266,6 +270,10 @@ export function mountRace(root: HTMLElement): void {
       if (lap) refreshLap();
     }),
   );
+  $<HTMLInputElement>('race-guide').addEventListener('change', (e) => {
+    viewer?.setGuide((e.target as HTMLInputElement).checked);
+    draw();
+  });
   playBtn.addEventListener('click', () => setPlaying(!playing));
   resetBtn.addEventListener('click', () => {
     time = 0;
@@ -334,6 +342,11 @@ export function mountRace(root: HTMLElement): void {
           // 셋업 화면에서 값을 바꾼 것과 같은 효과 (레이스 탭이 보이는 채로 바꾸는 경우 검증)
           setSetup: (x: AeroSetup) => setSharedSetup(x),
           gaps: () => v.measureGaps(),
+          body: () => v.bodyGap(),
+          guide: () => v.guideClearance(),
+          free: () => v.freeCamera,
+          cam: () => v.cameraState(),
+          lifted: () => v.liftedDecals,
           view: (x: CameraView) => v.setView(x),
           track: () => getTrack(circuit, true),
         };

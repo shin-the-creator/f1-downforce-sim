@@ -6,6 +6,12 @@
  *  - 재생: raceView.ts 가 랩 결과를 시간으로 찾아(src/race/playback.ts) showSample 로 차를 옮긴다.
  *    재생 중이 아닐 때는 화면이 바뀔 때만 다시 그린다.
  *  - 추적 카메라: 차와 카메라 사이를 트랙 모델(방호벽·펜스 등)이 막으면 더 가깝고 높은 후보 위치로 옮긴다
+ *  - 마우스: 오른쪽 버튼 끌기 = 차 둘레 360° 회전, 휠 = 부드러운 확대·축소, 왼쪽 버튼은 쓰지 않음.
+ *    직접 돌리거나 확대하면 "자유 시점"이 되어 차를 따라가며 그 각도를 유지하고, 시점 버튼을 누르면 자동 카메라로 돌아간다.
+ *    터치: 한 손가락 회전, 두 손가락 확대·축소.
+ *  - 도로 높이: 도로 삼각형을 격자에 담아 찾는다 (src/race/heightField.ts, 위에서 쏜 광선과 같은 결과).
+ *  - 도로 위 표시(고무 자국·흰 선·연석)가 도로 아래로 파묻히거나 높이 뜬 곳은 불러온 뒤 도로에 맞춘다 (GLB 파일은 그대로).
+ *  - 주행 가이드: 차 앞 도로에 짧은 띠 조각을 놓는다 (src/race/guide.ts)
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -17,11 +23,40 @@ import type { Track } from '../physics/track';
 import { placeCar, placeCarAt, type CarPlacement } from '../race/placement';
 import { lerpAngle, wheelAngle, type LapSample } from '../race/playback';
 import { followAlpha } from '../race/timing';
+import { decalDepthBias, HeightField, liftAboveRoad } from '../race/heightField';
+import { guideDashes, type GuideKind } from '../race/guide';
+import type { LapResult } from '../physics/lapsim';
 
 export type CameraView = 'chase' | 'side' | 'top';
 
-/** 도로 위에서 광선을 쏘는 높이 (m). 두 서킷 고도(약 0~210 m)보다 충분히 높은 가정값 */
-const RAY_TOP = 2000;
+/**
+ * 도로 위 표시가 도로에서 떨어져 있어야 할 높이 범위 (m, 가정값).
+ * 아래 한도 4 mm: 깊이 버퍼에서 도로와 확실히 갈리도록 (로그 깊이 24비트면 500 m 거리에서도 mm 단위로 구분됨).
+ * 위 한도 3 cm: build_track.py 의 원래 높이(흰 선 6 mm, 고무 자국·연석 2 cm) + 1 cm.
+ */
+const DECAL_MIN = 0.004;
+const DECAL_MAX = 0.03;
+/**
+ * 도로 위 표시의 깊이 비교 bias (m, 가정값). 꼭짓점을 맞춘 뒤에도 남는 모나코 최대 파묻힘 66 mm(tests/raceSurface.test.ts 측정)
+ * 보다 조금 크게. 표시에만 쓰고 차체에는 쓰지 않는다.
+ */
+export const DECAL_BIAS = 0.08;
+/** 고쳐 맞출 도로 위 표시 (트랙 GLB 노드 이름) */
+const DECALS = /^(Track_Rubber|Track_Line_[LR]|Track_Kerbs_[LR]|StartLine|Start_Grid)$/;
+/** 주행 가이드를 표면보다 얼마나 띄울지 (m, 가정값: 고무 자국 위한도 3 cm 와 겹치지 않게 그 위 1 cm) */
+const GUIDE_LIFT = 0.01;
+/** 주행 가이드 폭 (m, 가정값: 차 폭 약 2 m 의 1/4) */
+const GUIDE_WIDTH = 0.5;
+/** 주행 가이드 색 (가정값): 제동 빨강, 코너 노랑, 가속 초록 */
+export const GUIDE_COLORS: Record<GuideKind, number> = { brake: 0xe5484d, corner: 0xf5b524, accel: 0x34d17a };
+/** 자유 시점 카메라 거리 범위 (m, 가정값): 차 길이 약 5.6 m 의 절반 + 여유 ~ 서킷 일부가 보이는 높이 */
+const CAM_MIN = 3.5;
+const CAM_MAX = 400;
+/** 카메라가 도로보다 최소 이만큼 위 (m, 가정값) */
+const CAM_ABOVE_ROAD = 0.3;
+/** 휠 한 칸(deltaY 100) 에 거리 약 ×1.15 (가정값), 확대·축소를 따라가는 시간 상수 (s, 가정값) */
+const ZOOM_RATE = 0.0014;
+const ZOOM_TAU = 0.12;
 
 /**
  * 카메라 후보 위치 (차 기준: 앞(+)/뒤(−) m, 옆(왼쪽 +) m, 위 m). 앞 것부터 시험해 처음으로 안 가려진 것을 쓴다.
@@ -72,7 +107,6 @@ export class RaceViewer {
   private controls: OrbitControls;
   private loader = new GLTFLoader();
   private tracks = new Map<CircuitId, THREE.Object3D>();
-  private road: THREE.Object3D | null = null;
   private car: THREE.Object3D | null = null;
   private halfWheelbase = 1.7;
   private ray = new THREE.Raycaster();
@@ -86,6 +120,22 @@ export class RaceViewer {
   private poseTargets: PoseTargets | null = null;
   private followCount = 0;
   private lastCheckedView: CameraView | null = null;
+  /** 도로(Track_Asphalt)와 달릴 수 있는 표면 전체(도로 + 도로 위 표시) 높이 */
+  private roadField: HeightField | null = null;
+  private surfaceField: HeightField | null = null;
+  private fields = new Map<CircuitId, { road: HeightField; surface: HeightField; lifted: number }>();
+  private guide: THREE.Mesh;
+  private guideOn = true;
+  /** 자유 시점 (사용자가 돌리거나 확대함) */
+  private userOrbit = false;
+  private interacting = false;
+  private zoomGoal: number | null = null;
+  private loopId = 0;
+  private loopLast = 0;
+  private lastExternal = 0;
+  private moved = false;
+  /** 도로에 맞춘 도로 위 표시 꼭짓점 수 (검증용) */
+  liftedDecals = 0;
   placement: CarPlacement | null = null;
   /** 마지막으로 고른 카메라 후보 번호 (검증용) */
   cameraCandidate = 0;
@@ -107,10 +157,63 @@ export class RaceViewer {
     this.scene.add(sun);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 8000);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.minDistance = 2;
-    this.controls.maxDistance = 3000;
-    this.controls.addEventListener('change', () => this.render());
+    const dom = this.renderer.domElement;
+    this.controls = new OrbitControls(this.camera, dom);
+    this.controls.minDistance = CAM_MIN;
+    this.controls.maxDistance = CAM_MAX;
+    this.controls.enablePan = false;
+    this.controls.enableZoom = false; // 휠은 아래에서 직접 부드럽게 처리
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.15; // 가정값
+    this.controls.maxPolarAngle = (88 * Math.PI) / 180; // 수평보다 조금 위까지만 (가정값, 도로 아래로 못 들어가게)
+    // 오른쪽 끌기 = 회전, 왼쪽 버튼은 아무 것도 안 함 (-1 = OrbitControls 의 "동작 없음")
+    this.controls.mouseButtons = { LEFT: -1 as unknown as THREE.MOUSE, MIDDLE: -1 as unknown as THREE.MOUSE, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    this.controls.addEventListener('start', () => {
+      this.startUserOrbit();
+      this.interacting = true;
+      this.kick();
+    });
+    this.controls.addEventListener('end', () => {
+      this.interacting = false;
+      this.kick();
+    });
+    this.controls.addEventListener('change', () => {
+      this.moved = true;
+    });
+    // 두 손가락 확대는 OrbitControls 의 확대를 쓰려면 enableZoom 이 필요하다 → 터치일 때만 켠다
+    dom.addEventListener('pointerdown', (e) => (this.controls.enableZoom = e.pointerType === 'touch'));
+    dom.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.startUserOrbit();
+        const cur = this.zoomGoal ?? this.camera.position.distanceTo(this.controls.target);
+        this.zoomGoal = Math.min(CAM_MAX, Math.max(CAM_MIN, cur * Math.exp(e.deltaY * ZOOM_RATE)));
+        this.kick();
+      },
+      { passive: false },
+    );
+    // 입력이 걸려 남지 않게: 포인터 붙잡기를 잃거나(다른 창·메뉴) 창이 포커스를 잃으면 누른 버튼을 뗀 것으로 처리
+    const release = (id: number): void => {
+      dom.dispatchEvent(new PointerEvent('pointercancel', { pointerId: id, pointerType: 'mouse' }));
+    };
+    const pointers = (): number[] => (this.controls as unknown as { _pointers: number[] })._pointers ?? [];
+    dom.addEventListener('lostpointercapture', (e) => {
+      if (pointers().includes(e.pointerId)) release(e.pointerId);
+    });
+    window.addEventListener('blur', () => [...pointers()].forEach(release));
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // 주행 가이드 띠 (꼭짓점은 updateGuide 에서 채운다)
+    this.guide = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.guide.name = 'Race_Guide';
+    this.guide.frustumCulled = false;
+    this.guide.renderOrder = 1;
+    this.scene.add(this.guide);
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -165,16 +268,97 @@ export class RaceViewer {
     }
     t.updateMatrixWorld(true);
     this.trackObj = t;
-    this.road = t.getObjectByName('Track_Asphalt') ?? null;
+    let f = this.fields.get(id);
+    if (!f) {
+      const roadObj = t.getObjectByName('Track_Asphalt');
+      const road = new HeightField(roadObj ? [roadObj] : []);
+      const decals: THREE.Object3D[] = [];
+      t.traverse((o) => {
+        if (DECALS.test(o.name)) decals.push(o);
+      });
+      let lifted = 0;
+      for (const d of decals)
+        d.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          lifted += liftAboveRoad(m, road, DECAL_MIN, DECAL_MAX);
+          // 재질은 다른 물체와 나눠 쓸 수 있으므로 복사해서 표시에만 적용
+          m.material = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
+            const c = mt.clone();
+            decalDepthBias(c, DECAL_BIAS);
+            return c;
+          });
+          if ((m.material as THREE.Material[]).length === 1) m.material = (m.material as THREE.Material[])[0];
+          m.renderOrder = 1;
+        });
+      f = { road, surface: new HeightField([...(roadObj ? [roadObj] : []), ...decals]), lifted };
+      this.fields.set(id, f);
+    }
+    this.roadField = f.road;
+    this.surfaceField = f.surface;
+    this.liftedDecals = f.lifted;
   }
 
   /** 도로 표면 높이 (Three.js 의 x, z 위치). 도로 메시가 없거나 못 찾으면 null */
-  groundAt = (x: number, z: number): number | null => {
-    if (!this.road) return null;
-    this.ray.set(new THREE.Vector3(x, RAY_TOP, z), new THREE.Vector3(0, -1, 0));
-    const hit = this.ray.intersectObject(this.road, true)[0];
-    return hit ? hit.point.y : null;
-  };
+  groundAt = (x: number, z: number): number | null => this.roadField?.heightAt(x, z) ?? null;
+
+  /** 달릴 수 있는 표면 맨 위 (도로 + 도로 위 표시) */
+  surfaceAt = (x: number, z: number): number | null => this.surfaceField?.heightAt(x, z) ?? null;
+
+  /** 주행 가이드 보이기 */
+  setGuide(on: boolean): void {
+    this.guideOn = on;
+    this.guide.visible = on;
+    this.render();
+  }
+
+  /** 주행 가이드를 차 앞(거리 carS)에 다시 놓는다. 표면 높이 + GUIDE_LIFT, 가로는 평평 */
+  updateGuide(lap: LapResult, carS: number): void {
+    if (!this.guideOn) return;
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const c = new THREE.Color();
+    for (const d of guideDashes(lap, carS)) {
+      c.setHex(GUIDE_COLORS[d.kind]);
+      const base = pos.length / 3;
+      for (const p of d.points) {
+        const nx = -Math.sin(p.heading);
+        const ny = Math.cos(p.heading);
+        for (const side of [-1, 1]) {
+          const x = p.x + (side * GUIDE_WIDTH * nx) / 2;
+          const y = p.y + (side * GUIDE_WIDTH * ny) / 2;
+          const h = this.surfaceAt(x, -y) ?? this.groundAt(x, -y) ?? lap.track.z?.[0] ?? 0;
+          pos.push(x, h + GUIDE_LIFT, -y);
+          col.push(c.r, c.g, c.b);
+        }
+      }
+      for (let q = 0; q < d.points.length - 1; q++) {
+        const a = base + q * 2;
+        idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+      }
+    }
+    const g = this.guide.geometry;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+  }
+
+  /** 검증용: 가이드 꼭짓점 중 그 아래 달릴 수 있는 표면과의 높이 차 최소·최대 (m) */
+  guideClearance(): { min: number; max: number; vertices: number } {
+    const p = this.guide.geometry.getAttribute('position');
+    let min = Infinity;
+    let max = -Infinity;
+    if (!p) return { min, max, vertices: 0 };
+    for (let k = 0; k < p.count; k++) {
+      const s = this.surfaceAt(p.getX(k), p.getZ(k));
+      if (s === null) continue;
+      min = Math.min(min, p.getY(k) - s);
+      max = Math.max(max, p.getY(k) - s);
+    }
+    return { min, max, vertices: p.count };
+  }
 
   /** 레이싱 라인의 점 i 에 차를 놓는다 (출발점 = 0) */
   placeAt(track: Track, i: number): CarPlacement {
@@ -224,8 +408,9 @@ export class RaceViewer {
    * 카메라: 차 뒤 위쪽 / 옆 / 위에서. 뒤·옆은 CAMERA_CANDIDATES 를 차례로 시험해 가려지지 않은 첫 위치를 쓴다
    * (모두 가려지면 마지막 = 가장 높은 후보). followDt = 재생 중 부드럽게 따라가기 (지난 프레임 뒤 실제 시간 s)
    */
-  setView(v: CameraView, followDt?: number): void {
+  setView(v: CameraView, followDt?: number, external = true): void {
     const follow = followDt !== undefined;
+    if (follow && external) this.lastExternal = performance.now();
     this.view = v;
     const p = this.placement;
     if (!p) return this.render();
@@ -236,6 +421,7 @@ export class RaceViewer {
       const l = new THREE.Vector3(f.z, 0, -f.x); // 진행 방향 기준 왼쪽 (위에서 볼 때 반시계 90°)
       return c.clone().add(f.multiplyScalar(local.x)).add(l.multiplyScalar(local.z)).add(new THREE.Vector3(0, local.y - LOOK_UP, 0));
     };
+    if (this.userOrbit) return this.orbitFollow(c, p.yaw, followDt, worldOf);
     let goalLocal: THREE.Vector3;
     if (v === 'top') {
       goalLocal = new THREE.Vector3(-0.01, TOP_HEIGHT + LOOK_UP, 0);
@@ -263,6 +449,103 @@ export class RaceViewer {
     this.camera.position.copy(worldOf(this.camLocal, this.camYaw));
     this.controls.update();
     this.render();
+  }
+
+  /** 시점 버튼: 자유 시점을 끝내고 자동 카메라로 */
+  selectView(v: CameraView): void {
+    this.userOrbit = false;
+    this.zoomGoal = null;
+    this.setView(v);
+  }
+
+  /** 검증용: 카메라 상태 */
+  cameraState(): { pos: number[]; target: number[]; dist: number; free: boolean; interacting: boolean; zooming: boolean } {
+    const p = this.camera.position;
+    const t = this.controls.target;
+    return { pos: [p.x, p.y, p.z], target: [t.x, t.y, t.z], dist: p.distanceTo(t), free: this.userOrbit, interacting: this.interacting, zooming: this.zoomGoal !== null };
+  }
+
+  /** 자유 시점인지 (검증용) */
+  get freeCamera(): boolean {
+    return this.userOrbit;
+  }
+
+  /** 지금 카메라 위치를 차 기준 상대 위치로 저장하고 자유 시점을 시작 */
+  private startUserOrbit(): void {
+    if (this.userOrbit || !this.placement) return;
+    this.userOrbit = true;
+    this.camYaw = this.placement.yaw;
+    this.camLocal.copy(this.toLocal(this.camera.position, this.controls.target, this.camYaw));
+  }
+
+  /** 월드 위치 → (보는 점 c 기준) 차 기준 상대 위치 (앞, 위+LOOK_UP, 왼쪽): setView 의 worldOf 의 반대 */
+  private toLocal(w: THREE.Vector3, c: THREE.Vector3, yaw: number): THREE.Vector3 {
+    const d = w.clone().sub(c);
+    const f = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const l = new THREE.Vector3(f.z, 0, -f.x);
+    return new THREE.Vector3(d.dot(f), d.y + LOOK_UP, d.dot(l));
+  }
+
+  /** 자유 시점: 차 방향을 따라 돌며 사용자가 고른 각도·거리를 유지. OrbitControls 회전과 휠 확대를 반영 */
+  private orbitFollow(c: THREE.Vector3, yaw: number, dt: number | undefined, worldOf: (l: THREE.Vector3, y: number) => THREE.Vector3): void {
+    this.camYaw = dt !== undefined ? lerpAngle(this.camYaw, yaw, followAlpha(dt, YAW_TAU)) : yaw;
+    this.controls.target.copy(c);
+    this.camera.position.copy(worldOf(this.camLocal, this.camYaw));
+    this.moved = false;
+    this.controls.update(); // 오른쪽 끌기 회전(감쇠 포함)을 반영
+    // 휠 확대·축소: 보는 점까지 거리를 목표로 부드럽게
+    if (this.zoomGoal !== null) {
+      const off = this.camera.position.clone().sub(c);
+      const cur = off.length();
+      const next = cur + (this.zoomGoal - cur) * (dt !== undefined ? followAlpha(dt, ZOOM_TAU) : 1);
+      this.camera.position.copy(c).add(off.multiplyScalar(next / cur));
+      if (Math.abs(next - this.zoomGoal) < 0.01) this.zoomGoal = null;
+      this.moved = true;
+    }
+    // 도로 아래로 못 들어가게
+    const g = this.groundAt(this.camera.position.x, this.camera.position.z);
+    if (g !== null && this.camera.position.y < g + CAM_ABOVE_ROAD) this.camera.position.y = g + CAM_ABOVE_ROAD;
+    this.camLocal.copy(this.toLocal(this.camera.position, c, this.camYaw));
+    this.camera.lookAt(c);
+    this.render();
+  }
+
+  /** 재생 중이 아닐 때도 회전 감쇠·확대가 끝날 때까지 그리는 짧은 루프 */
+  private kick(): void {
+    if (this.loopId) return;
+    this.loopLast = performance.now();
+    const step = (now: number): void => {
+      this.loopId = 0;
+      const dt = Math.min((now - this.loopLast) / 1000, 0.1);
+      this.loopLast = now;
+      // 재생 루프가 이미 매 프레임 카메라를 갱신 중이면 여기서는 그리지 않는다
+      if (now - this.lastExternal > 50) this.setView(this.view, dt, false);
+      if (this.interacting || this.zoomGoal !== null || this.moved) this.loopId = requestAnimationFrame(step);
+    };
+    this.loopId = requestAnimationFrame(step);
+  }
+
+  /** 검증용: 차체(타이어·바퀴 제외) 낮은 부분과 그 아래 도로의 최소 간격 (m) 과 그 부품 */
+  bodyGap(): { gap: number; part: string } {
+    let gap = Infinity;
+    let part = '';
+    if (!this.car) return { gap, part };
+    const v = new THREE.Vector3();
+    this.car.updateMatrixWorld(true);
+    this.car.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || /^(Tyre|TyreBand|Rim|Brake|Wheel)/.test(m.name)) return;
+      const pos = m.geometry.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        v.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
+        const g = this.groundAt(v.x, v.z);
+        if (g !== null && v.y - g < gap) {
+          gap = v.y - g;
+          part = m.name;
+        }
+      }
+    });
+    return { gap, part };
   }
 
   /** 검증용: 타이어·바닥판 최저점과 그 아래 도로의 높이 차 */

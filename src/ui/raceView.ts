@@ -6,7 +6,10 @@
  *  - 재생 중일 때만 requestAnimationFrame 루프를 돌리고, 일시정지·랩 끝·탭 숨김·브라우저 창 숨김이면 멈춘다.
  *  - 셋업: 셋업 화면의 현재 설정(src/app/setupState.ts)을 받아 차 자세와 랩 결과에 쓴다.
  *    셋업 화면을 열지 않았으면 기본 셋업. 랩 결과는 서킷·셋업 조합마다 저장해 다시 계산하지 않는다.
- *    재생 중 셋업이 바뀌면 같은 거리(랩 진행률) 위치에서 새 랩 결과로 이어서 재생한다.
+ *    재생 중 셋업이 바뀌면 같은 랩 진행률(거리 비율) 위치에서 새 랩 결과로 이어서 재생한다.
+ *  - 주행선: 기본은 셋업별 근사 최소 시간 라인(다이나믹 레이싱 라인, src/physics/lineOpt.ts).
+ *    계산이 수 초 걸려 웹 워커(src/race/lineWorker.ts)에서 하고, 끝날 때까지는 고정 근사 레이싱 라인으로 보여 준다.
+ *    셋업·분석 화면의 랩타임은 여전히 고정 근사 레이싱 라인 기준이다.
  */
 import { getTrack, getWing } from '../app/data';
 import { CIRCUITS, type CircuitId } from '../physics/circuits';
@@ -16,6 +19,7 @@ import { DEFAULT_MODEL, runSetup } from '../physics/model';
 import { getSharedSetup, lapCacheKey, setSharedSetup, subscribeSetup } from '../app/setupState';
 import { lapDuration, sampleLap, timeAtDistance } from '../race/playback';
 import { advanceTime } from '../race/timing';
+import type { LineReply, LineRequest } from '../race/lineWorker';
 import type { CameraView, RaceViewer } from './raceViewer';
 
 /** 재생 속도 배율 선택지 (가정값: 천천히 보기 ~ 빨리 훑기) */
@@ -45,12 +49,20 @@ export function mountRace(root: HTMLElement): void {
         </label>
       </div>
       <input type="range" id="race-seek" min="0" max="${SLIDER_STEPS}" step="1" value="0" disabled style="width:100%;margin-top:8px" aria-label="랩 진행" />
+      <div class="seg" role="tablist" style="margin-top:10px">
+        <button class="seg-btn active" data-race-line="dynamic" title="셋업마다 그립을 다 쓰는 곳의 곡률을 더 줄인 근사 최소 시간 선">셋업별 최소 시간 라인</button>
+        <button class="seg-btn" data-race-line="fixed" title="한 바퀴 곡률 제곱 합을 줄인 고정 선 (셋업·분석 화면과 같은 선)">고정 근사 라인</button>
+      </div>
+      <p class="muted" id="race-line" style="margin:6px 0 0"></p>
       <p id="race-stat" style="margin:6px 0 0;font-variant-numeric:tabular-nums"></p>
       <p class="muted" id="race-info" style="margin:6px 0 0"></p>
       <div class="note"><span id="race-setup"></span>
         셋업 화면에서 값을 바꾸면 차 자세와 랩 결과가 함께 바뀝니다 (셋업 화면을 열지 않았으면 기본 셋업, 가정값).
         차 위치·속도는 물리 계산 결과를 시간으로 보간하고, 높이는 트랙 3D 모델의 도로 표면에 맞춥니다.
-        바퀴는 레이싱 라인 거리 ÷ 반지름(차 모델 값)만큼 돌립니다.</div>
+        바퀴는 주행선 거리 ÷ 반지름(차 모델 값)만큼 돌립니다.
+        셋업별 최소 시간 라인은 그립을 다 쓰는 곳(코너·제동)의 곡률을 더 줄이도록 선을 고쳐 가며 랩타임이 짧아질 때만 받아들인 근사선입니다
+        (정확한 최적해 아님, 연석 미사용, 가장자리 여유 1.25 m 가정값). 길 위의 어두운 띠는 고정 근사 라인입니다.
+        셋업·분석 화면의 랩타임은 고정 근사 라인 기준입니다.</div>
     </section>
   `;
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
@@ -72,6 +84,15 @@ export function mountRace(root: HTMLElement): void {
   let last = 0;
   /** 루프가 돈 횟수 (검증용) */
   let ticks = 0;
+  type LineMode = 'dynamic' | 'fixed';
+  let lineMode: LineMode = 'dynamic';
+  /** 셋업별 최소 시간 라인 결과 (키: 'dyn|' + 서킷·셋업) */
+  const dynLaps = new Map<string, { lap: LapResult; startLapTime: number; accepted: number }>();
+  let worker: Worker | null = null;
+  /** 워커가 지금 계산 중인 키 */
+  let workerKey: string | null = null;
+  let lineProgress = 0;
+  let lineError = '';
 
   const lapFor = (id: CircuitId, s: AeroSetup): LapResult => {
     const key = lapCacheKey(id, s);
@@ -83,24 +104,86 @@ export function mountRace(root: HTMLElement): void {
     return r;
   };
 
+  const dynKey = (): string => `dyn|${lapCacheKey(circuit, setup)}`;
+
   const setupText = (): void => {
+    const fixed = laps.get(lapCacheKey(circuit, setup));
+    const dyn = dynLaps.get(dynKey());
     $('race-setup').innerHTML =
-      `현재 셋업: 프런트 ${setup.frontWingDeg}° · 리어 ${setup.rearWingDeg}° · 디퓨저 ${setup.diffuserDeg}° · 차고 ${setup.rideHeightMm} mm` +
-      (lap ? ` → 랩타임 <b>${lapDuration(lap).toFixed(2)} s</b> (플라잉 랩).` : '.');
+      `현재 셋업: 프런트 ${setup.frontWingDeg}° · 리어 ${setup.rearWingDeg}° · 디퓨저 ${setup.diffuserDeg}° · 차고 ${setup.rideHeightMm} mm → 플라잉 랩 ` +
+      (fixed ? `고정 근사 라인 <b>${lapDuration(fixed).toFixed(2)} s</b>` : '') +
+      (dyn ? ` · 셋업별 최소 시간 라인 <b>${lapDuration(dyn.lap).toFixed(2)} s</b>` : '') +
+      '.';
+    const using = lap && dyn && lap === dyn.lap ? 'dynamic' : 'fixed';
+    $('race-line').textContent =
+      lineMode === 'fixed'
+        ? '주행선: 고정 근사 라인'
+        : lineError
+          ? `셋업별 최소 시간 라인을 계산하지 못해 고정 근사 라인으로 보여 줍니다: ${lineError}`
+          : using === 'dynamic'
+            ? `주행선: 셋업별 최소 시간 라인 (고정 라인보다 ${(dyn!.startLapTime - lapDuration(dyn!.lap)).toFixed(2)} s 빠름, 선 고치기 ${dyn!.accepted}번 받아들임)`
+            : `셋업별 최소 시간 라인 계산 중… ${(lineProgress * 100).toFixed(0)} % (그동안 고정 근사 라인으로 보여 줍니다)`;
   };
 
-  /** 셋업을 바꾼다: 차 자세, 랩 결과를 바꾸고 같은 거리 위치에서 이어 간다 (재생 중이면 계속 재생) */
+  /** 랩 결과를 바꾼다: 같은 랩 진행률(거리 비율) 위치에서 이어 간다 (재생 중이면 계속 재생) */
+  const switchLap = (next: LapResult): void => {
+    if (lap === next) return;
+    const prog = lap ? sampleLap(lap, time).progress : 0;
+    lap = next;
+    time = timeAtDistance(next, prog * next.track.length);
+    draw();
+  };
+
+  const requestDynamic = (): void => {
+    const key = dynKey();
+    if (workerKey === key) return; // 이미 계산 중
+    if (worker && workerKey) {
+      worker.terminate(); // 이전 셋업 계산은 버린다
+      worker = null;
+    }
+    worker ??= new Worker(new URL('../race/lineWorker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<LineReply>) => {
+      const m = e.data;
+      if (m.kind === 'progress') {
+        if (m.key === dynKey()) lineProgress = m.f;
+      } else {
+        workerKey = null;
+        if (m.kind === 'done') dynLaps.set(m.key, { lap: m.lap, startLapTime: m.startLapTime, accepted: m.accepted });
+        else lineError = m.message;
+        if (m.key === dynKey()) refreshLap();
+      }
+      setupText();
+    };
+    workerKey = key;
+    lineProgress = 0;
+    lineError = '';
+    const req: LineRequest = { key, circuit, setup };
+    worker.postMessage(req);
+  };
+
+  /** 지금 서킷·셋업·주행선 방식에 맞는 랩 결과로 바꾼다 */
+  const refreshLap = (): void => {
+    const fixed = lapFor(circuit, setup);
+    if (lineMode === 'fixed') switchLap(fixed);
+    else {
+      const dyn = dynLaps.get(dynKey());
+      if (dyn) switchLap(dyn.lap);
+      else {
+        switchLap(fixed);
+        if (!lineError) requestDynamic();
+      }
+    }
+    setupText();
+  };
+
+  /** 셋업을 바꾼다: 차 자세, 랩 결과를 바꾼다 */
   const applySetup = (s: AeroSetup): void => {
     setup = s;
     setupPending = false;
+    lineError = '';
     viewer?.setSetup(s);
-    if (lap) {
-      const d = sampleLap(lap, time).distance;
-      lap = lapFor(circuit, s);
-      time = timeAtDistance(lap, d);
-      draw();
-    }
-    setupText();
+    if (lap) refreshLap();
+    else setupText();
   };
 
   const info = (): void => {
@@ -160,10 +243,11 @@ export function mountRace(root: HTMLElement): void {
     $('race-msg').style.display = '';
     $('race-msg').textContent = '서킷 3D 모델 불러오는 중…';
     await viewer.showTrack(id);
-    lap = lapFor(id, setup);
+    lap = null;
+    lineError = '';
+    refreshLap();
     time = 0;
     draw();
-    setupText();
     $('race-msg').style.display = 'none';
     [playBtn, resetBtn, seek].forEach((e) => (e.disabled = false));
   };
@@ -173,6 +257,14 @@ export function mountRace(root: HTMLElement): void {
   );
   root.querySelectorAll<HTMLButtonElement>('[data-race-view]').forEach((b) =>
     b.addEventListener('click', () => viewer?.setView(b.dataset.raceView as CameraView)),
+  );
+  root.querySelectorAll<HTMLButtonElement>('[data-race-line]').forEach((b) =>
+    b.addEventListener('click', () => {
+      lineMode = b.dataset.raceLine as LineMode;
+      root.querySelectorAll('[data-race-line]').forEach((x) => x.classList.toggle('active', x === b));
+      lineError = '';
+      if (lap) refreshLap();
+    }),
   );
   playBtn.addEventListener('click', () => setPlaying(!playing));
   resetBtn.addEventListener('click', () => {
@@ -231,6 +323,10 @@ export function mountRace(root: HTMLElement): void {
             lapTime: lap ? lapDuration(lap) : 0,
             setup,
             cachedLaps: laps.size,
+            dynLaps: dynLaps.size,
+            lineMode,
+            usingDynamic: !!lap && dynLaps.get(dynKey())?.lap === lap,
+            lineText: $('race-line').textContent,
             distance: lap ? sampleLap(lap, time).distance : 0,
             progress: lap ? sampleLap(lap, time).progress : 0,
           }),

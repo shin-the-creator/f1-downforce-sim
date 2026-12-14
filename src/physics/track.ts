@@ -140,6 +140,53 @@ export function approximateRacingLine(cl: CenterlinePoint[], marginM = 1.25, ite
   return { x: qx, y: qy, offset: alpha };
 }
 
+/** 중심선 점마다 왼쪽 단위 법선 (진행 방향을 90° 반시계로 돌린 것, 앞뒤 점 중앙 차분) */
+export function centerlineNormals(cl: CenterlinePoint[]): { nx: number[]; ny: number[] } {
+  const n = cl.length;
+  const nx: number[] = [];
+  const ny: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = cl[(i - 1 + n) % n];
+    const b = cl[(i + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    nx.push(-(b.y - a.y) / len);
+    ny.push((b.x - a.x) / len);
+  }
+  return { nx, ny };
+}
+
+/** 중심선을 점마다 왼쪽 법선 방향으로 offset[i] m 옮긴 선 */
+export function offsetLine(cl: CenterlinePoint[], offset: number[]): { x: number[]; y: number[] } {
+  const { nx, ny } = centerlineNormals(cl);
+  return { x: cl.map((p, i) => p.x + offset[i] * nx[i]), y: cl.map((p, i) => p.y + offset[i] * ny[i]) };
+}
+
+/**
+ * 최단 거리 선 (근사): Σ |Q_{i+1} − Q_i|² 를 트랙 폭(여유 marginM) 안에서 작게. approximateRacingLine 과 같은 방식의 경사하강.
+ * 기울기 = −(Q_{i−1} − 2Q_i + Q_{i+1}) 의 법선 성분. 반복 횟수·보폭은 수렴을 보고 고른 가정값.
+ */
+export function shortestLine(cl: CenterlinePoint[], marginM = 1.25, iterations = 6000): number[] {
+  const n = cl.length;
+  const { nx, ny } = centerlineNormals(cl);
+  const lo = cl.map((p) => -Math.max(0, p.wRight - marginM));
+  const hi = cl.map((p) => Math.max(0, p.wLeft - marginM));
+  const alpha = new Array<number>(n).fill(0);
+  const qx = cl.map((p) => p.x);
+  const qy = cl.map((p) => p.y);
+  const step = 0.4; // 안정 조건(1/2)보다 작게
+  for (let it = 0; it < iterations; it++) {
+    for (let i = 0; i < n; i++) {
+      const a = (i - 1 + n) % n;
+      const b = (i + 1) % n;
+      const g = -((qx[a] - 2 * qx[i] + qx[b]) * nx[i] + (qy[a] - 2 * qy[i] + qy[b]) * ny[i]);
+      alpha[i] = Math.min(hi[i], Math.max(lo[i], alpha[i] - step * g));
+      qx[i] = cl[i].x + alpha[i] * nx[i];
+      qy[i] = cl[i].y + alpha[i] * ny[i];
+    }
+  }
+  return alpha;
+}
+
 // ── 닫힌 3차 스플라인 ─────────────────────────────────────────────
 
 /**
@@ -295,6 +342,11 @@ export interface BuildTrackOptions {
   marginM?: number;
   /** 곡률 평활 길이 (m): 데이터의 작은 흔들림 제거 */
   curvatureSmoothM?: number;
+  /**
+   * 주행선을 직접 준다: 중심선 점마다 왼쪽 법선 방향 옮김 (m, 왼쪽 +, 길이 = 중심선 점 수).
+   * 주면 racingLine 보다 우선한다 (src/physics/lineOpt.ts 의 셋업별 최소 시간 라인용). 없으면 기존 동작 그대로
+   */
+  lineOffset?: number[];
 }
 
 /**
@@ -306,7 +358,11 @@ export function buildTrack(name: string, source: string, cl: CenterlinePoint[], 
   const useRL = opt.racingLine ?? true;
   let px = cl.map((p) => p.x);
   let py = cl.map((p) => p.y);
-  if (useRL) {
+  if (opt.lineOffset) {
+    const q = offsetLine(cl, opt.lineOffset);
+    px = q.x;
+    py = q.y;
+  } else if (useRL) {
     const rl = approximateRacingLine(cl, opt.marginM ?? 1.25);
     px = rl.x;
     py = rl.y;
@@ -361,7 +417,7 @@ export function buildTrack(name: string, source: string, cl: CenterlinePoint[], 
     kappaV,
     sectorStarts: [r.length / 3, (2 * r.length) / 3],
     centerline: cl,
-    racingLine: useRL,
+    racingLine: useRL || !!opt.lineOffset,
   };
 }
 

@@ -2,6 +2,7 @@
  * docs/assumptions.md 내용 만들기 — params.ts 의 값·출처·가정 표시에서 자동 생성한다.
  * (문서와 코드가 어긋나지 않도록 tests/docs.test.ts 가 파일 내용이 최신인지 확인)
  */
+import { SETUP_SLIDERS } from './setupRanges';
 import { AERO_META, CAR_META, DEFAULT_AERO, DEFAULT_CAR, DEFAULT_ENV, ENV_META, type ParamMeta } from './params';
 
 function table(title: string, values: Record<string, number>, meta: Record<string, ParamMeta>): string {
@@ -28,6 +29,13 @@ export function assumptionsMarkdown(): string {
     table('환경', DEFAULT_ENV as unknown as Record<string, number>, ENV_META),
     table('차량', DEFAULT_CAR as unknown as Record<string, number>, CAR_META),
     table('공기력 부품 (모두 가정 모델의 매개변수)', DEFAULT_AERO as unknown as Record<string, number>, AERO_META),
+    '## 셋업 화면 슬라이더 (`src/physics/setupRanges.ts`)',
+    '',
+    '| 항목 | 범위 | 간격 | 상태 | 이유 |',
+    '|---|---|---|---|---|',
+    ...SETUP_SLIDERS.map((d) => `| ${d.label} | ${d.min} ~ ${d.max} ${d.unit} | ${d.step} ${d.unit} | ${d.assumed ? '**가정값**' : '출처 있음'} | ${d.note} |`),
+    '| 3D 부품 움직임 | 윙 플랩·디퓨저 회전각 = 슬라이더 각도 그대로(1:1), 차체 높이 = 차고(m) 그대로 | — | 연출 규칙 | 과장·축소 없음. 회전축·방향은 car.glb 의 extras(axis, sign) |',
+    '',
     '## 데이터',
     '',
     '| 데이터 | 출처 | 비고 |',

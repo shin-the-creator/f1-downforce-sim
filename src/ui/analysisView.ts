@@ -84,7 +84,7 @@ export function mountAnalysis(root: HTMLElement): void {
         <label class="check"><input type="checkbox" id="an-elev" checked /> 고저차 반영</label>
         <div class="muted" id="an-setups" style="flex:1;min-width:260px"></div>
       </div>
-      <p class="muted" style="margin:10px 0 0">셋업 화면은 3단계에서 만듭니다. 지금은 비교용 예시 셋업 3개를 씁니다 (실제 팀 셋업이 아닌 예시).</p>
+      <p class="muted" style="margin:10px 0 0">비교용 예시 셋업 3개 (실제 팀 셋업이 아닌 예시). 값을 직접 바꿔 보려면 위쪽 <b>셋업</b> 탭.</p>
     </section>
 
     <section class="grid g-cards" id="an-stats"></section>

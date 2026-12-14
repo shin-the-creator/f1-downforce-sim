@@ -12,6 +12,7 @@ import type { AeroSetup } from '../physics/aero';
 import { CIRCUITS, type CircuitId } from '../physics/circuits';
 import { DEFAULT_MODEL, DEFAULT_SETUP, runSetup, type SetupResult } from '../physics/model';
 import { clampSetup, SETUP_SLIDERS } from '../physics/setupRanges';
+import { setSharedSetup } from '../app/setupState';
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Legend, Tooltip, Filler);
 
@@ -162,6 +163,7 @@ export function mountSetup(root: HTMLElement): void {
   function update(): void {
     syncSliders();
     viewer?.setSetup(setup);
+    setSharedSetup(setup); // 레이스 3D 화면과 나눔
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {

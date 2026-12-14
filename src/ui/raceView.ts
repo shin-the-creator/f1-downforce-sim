@@ -4,27 +4,29 @@
  *  - 재생: 기본 셋업으로 계산한 플라잉 랩 결과를 한 번만 계산해 두고, 시간으로 찾아(src/race/playback.ts) 차를 옮긴다.
  *    프레임마다 물리 계산을 다시 하지 않는다.
  *  - 재생 중일 때만 requestAnimationFrame 루프를 돌리고, 일시정지·랩 끝·탭 숨김·브라우저 창 숨김이면 멈춘다.
- *  - 차 자세(윙·디퓨저·차고)는 기본 셋업(DEFAULT_SETUP). 셋업 화면과의 연동은 다음 단계.
+ *  - 셋업: 셋업 화면의 현재 설정(src/app/setupState.ts)을 받아 차 자세와 랩 결과에 쓴다.
+ *    셋업 화면을 열지 않았으면 기본 셋업. 랩 결과는 서킷·셋업 조합마다 저장해 다시 계산하지 않는다.
+ *    재생 중 셋업이 바뀌면 같은 거리(랩 진행률) 위치에서 새 랩 결과로 이어서 재생한다.
  */
 import { getTrack, getWing } from '../app/data';
 import { CIRCUITS, type CircuitId } from '../physics/circuits';
 import type { LapResult } from '../physics/lapsim';
-import { DEFAULT_MODEL, DEFAULT_SETUP, runSetup } from '../physics/model';
-import { lapDuration, sampleLap } from '../race/playback';
+import type { AeroSetup } from '../physics/aero';
+import { DEFAULT_MODEL, runSetup } from '../physics/model';
+import { getSharedSetup, lapCacheKey, setSharedSetup, subscribeSetup } from '../app/setupState';
+import { lapDuration, sampleLap, timeAtDistance } from '../race/playback';
+import { advanceTime } from '../race/timing';
 import type { CameraView, RaceViewer } from './raceViewer';
 
 /** 재생 속도 배율 선택지 (가정값: 천천히 보기 ~ 빨리 훑기) */
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
 /** 진행 슬라이더 눈금 수 (가정값) */
 const SLIDER_STEPS = 1000;
-/** 한 프레임에 넘길 최대 실제 시간 (s, 가정값: 창을 오래 숨겼다 돌아왔을 때 크게 건너뛰지 않게) */
-const MAX_FRAME_DT = 0.1;
 
 export function mountRace(root: HTMLElement): void {
-  const s = DEFAULT_SETUP;
   root.innerHTML = `
     <section class="card">
-      <h2>레이스 3D <span class="sub">4단계 · 기본 셋업 플라잉 랩 재생</span></h2>
+      <h2>레이스 3D <span class="sub">4단계 · 현재 셋업 플라잉 랩 재생</span></h2>
       <div class="seg" role="tablist">
         <button class="seg-btn active" data-race-circuit="monza">${CIRCUITS.monza.name}</button>
         <button class="seg-btn" data-race-circuit="monaco">${CIRCUITS.monaco.name}</button>
@@ -45,8 +47,8 @@ export function mountRace(root: HTMLElement): void {
       <input type="range" id="race-seek" min="0" max="${SLIDER_STEPS}" step="1" value="0" disabled style="width:100%;margin-top:8px" aria-label="랩 진행" />
       <p id="race-stat" style="margin:6px 0 0;font-variant-numeric:tabular-nums"></p>
       <p class="muted" id="race-info" style="margin:6px 0 0"></p>
-      <div class="note">차 자세와 랩 결과: <b>기본 셋업</b> (프런트 ${s.frontWingDeg}° · 리어 ${s.rearWingDeg}° · 디퓨저 ${s.diffuserDeg}° · 차고 ${s.rideHeightMm} mm, 가정값)의 플라잉 랩.
-        셋업 화면에서 바꾼 값은 아직 여기에 반영되지 않습니다.
+      <div class="note"><span id="race-setup"></span>
+        셋업 화면에서 값을 바꾸면 차 자세와 랩 결과가 함께 바뀝니다 (셋업 화면을 열지 않았으면 기본 셋업, 가정값).
         차 위치·속도는 물리 계산 결과를 시간으로 보간하고, 높이는 트랙 3D 모델의 도로 표면에 맞춥니다.
         바퀴는 레이싱 라인 거리 ÷ 반지름(차 모델 값)만큼 돌립니다.</div>
     </section>
@@ -59,7 +61,10 @@ export function mountRace(root: HTMLElement): void {
 
   let circuit: CircuitId = 'monza';
   let viewer: RaceViewer | null = null;
-  const laps = new Map<CircuitId, LapResult>();
+  const laps = new Map<string, LapResult>();
+  let setup: AeroSetup = getSharedSetup();
+  /** 탭이 숨겨진 동안 셋업이 바뀌었는지 (다시 보일 때 적용) */
+  let setupPending = false;
   let lap: LapResult | null = null;
   let time = 0;
   let playing = false;
@@ -68,13 +73,34 @@ export function mountRace(root: HTMLElement): void {
   /** 루프가 돈 횟수 (검증용) */
   let ticks = 0;
 
-  const lapFor = (id: CircuitId): LapResult => {
-    let r = laps.get(id);
+  const lapFor = (id: CircuitId, s: AeroSetup): LapResult => {
+    const key = lapCacheKey(id, s);
+    let r = laps.get(key);
     if (!r) {
-      r = runSetup(getTrack(id, true), DEFAULT_SETUP, getWing(), DEFAULT_MODEL).lap;
-      laps.set(id, r);
+      r = runSetup(getTrack(id, true), s, getWing(), DEFAULT_MODEL).lap;
+      laps.set(key, r);
     }
     return r;
+  };
+
+  const setupText = (): void => {
+    $('race-setup').innerHTML =
+      `현재 셋업: 프런트 ${setup.frontWingDeg}° · 리어 ${setup.rearWingDeg}° · 디퓨저 ${setup.diffuserDeg}° · 차고 ${setup.rideHeightMm} mm` +
+      (lap ? ` → 랩타임 <b>${lapDuration(lap).toFixed(2)} s</b> (플라잉 랩).` : '.');
+  };
+
+  /** 셋업을 바꾼다: 차 자세, 랩 결과를 바꾸고 같은 거리 위치에서 이어 간다 (재생 중이면 계속 재생) */
+  const applySetup = (s: AeroSetup): void => {
+    setup = s;
+    setupPending = false;
+    viewer?.setSetup(s);
+    if (lap) {
+      const d = sampleLap(lap, time).distance;
+      lap = lapFor(circuit, s);
+      time = timeAtDistance(lap, d);
+      draw();
+    }
+    setupText();
   };
 
   const info = (): void => {
@@ -88,11 +114,11 @@ export function mountRace(root: HTMLElement): void {
   };
 
   /** 지금 시간으로 차·글자·슬라이더를 맞춘다 */
-  const draw = (follow: boolean): void => {
+  const draw = (followDt?: number): void => {
     if (!viewer || !lap) return;
     const sm = sampleLap(lap, time);
     time = sm.time;
-    viewer.showSample(sm, follow);
+    viewer.showSample(sm, followDt);
     const T = lapDuration(lap);
     $('race-stat').textContent =
       `${CIRCUITS[circuit].name} · 시간 ${sm.time.toFixed(2)} s / ${T.toFixed(2)} s · ` +
@@ -117,11 +143,11 @@ export function mountRace(root: HTMLElement): void {
     raf = 0;
     if (!playing || !lap) return;
     ticks++;
-    const dt = Math.max(0, Math.min((now - last) / 1000, MAX_FRAME_DT));
+    const wall = (now - last) / 1000;
     last = now;
-    time += dt * Number(speedSel.value);
+    time = advanceTime(time, wall, Number(speedSel.value), lapDuration(lap));
     const end = time >= lapDuration(lap);
-    draw(true);
+    draw(Math.max(wall, 0));
     if (end) setPlaying(false); // 한 바퀴 끝에서 멈춘다 (반복하지 않음)
     else raf = requestAnimationFrame(tick);
   };
@@ -134,9 +160,10 @@ export function mountRace(root: HTMLElement): void {
     $('race-msg').style.display = '';
     $('race-msg').textContent = '서킷 3D 모델 불러오는 중…';
     await viewer.showTrack(id);
-    lap = lapFor(id);
+    lap = lapFor(id, setup);
     time = 0;
-    draw(false);
+    draw();
+    setupText();
     $('race-msg').style.display = 'none';
     [playBtn, resetBtn, seek].forEach((e) => (e.disabled = false));
   };
@@ -150,27 +177,35 @@ export function mountRace(root: HTMLElement): void {
   playBtn.addEventListener('click', () => setPlaying(!playing));
   resetBtn.addEventListener('click', () => {
     time = 0;
-    draw(false);
+    draw();
   });
   seek.addEventListener('input', () => {
     if (!lap) return;
     time = (Number(seek.value) / SLIDER_STEPS) * lapDuration(lap);
-    draw(false);
+    draw();
   });
 
   // 탭이 숨겨지거나(main.ts 가 hidden 을 붙임) 브라우저 창이 숨겨지면 재생을 멈춘다
   new MutationObserver(() => {
     if (root.hidden && playing) setPlaying(false);
+    if (!root.hidden && setupPending) applySetup(getSharedSetup());
   }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && playing) setPlaying(false);
+  });
+
+  // 셋업 화면에서 값이 바뀌면: 보이는 중이면 바로, 숨겨져 있으면 다시 보일 때 적용 (숨겨진 동안 랩 계산을 하지 않음)
+  subscribeSetup((s) => {
+    if (root.hidden) setupPending = true;
+    else applySetup(s);
   });
 
   // 3D 는 무거우므로 이 탭을 처음 열 때만 불러온다
   import('./raceViewer')
     .then(async ({ RaceViewer }) => {
       const v = new RaceViewer($('race-viewer'));
-      await v.loadCar(DEFAULT_SETUP);
+      setup = getSharedSetup();
+      await v.loadCar(setup);
       viewer = v;
       // 화면 검증용 (주소에 ?verify 가 있을 때만)
       if (new URLSearchParams(location.search).has('verify')) {
@@ -182,7 +217,7 @@ export function mountRace(root: HTMLElement): void {
           },
           seekTime: (t: number) => {
             time = t;
-            draw(false);
+            draw();
             return lap ? sampleLap(lap, time) : null;
           },
           state: () => ({
@@ -194,7 +229,14 @@ export function mountRace(root: HTMLElement): void {
             camera: v.cameraCandidate,
             wheels: v.wheelCount,
             lapTime: lap ? lapDuration(lap) : 0,
+            setup,
+            cachedLaps: laps.size,
+            distance: lap ? sampleLap(lap, time).distance : 0,
+            progress: lap ? sampleLap(lap, time).progress : 0,
           }),
+          pose: () => v.poseReport(),
+          // 셋업 화면에서 값을 바꾼 것과 같은 효과 (레이스 탭이 보이는 채로 바꾸는 경우 검증)
+          setSetup: (x: AeroSetup) => setSharedSetup(x),
           gaps: () => v.measureGaps(),
           view: (x: CameraView) => v.setView(x),
           track: () => getTrack(circuit, true),

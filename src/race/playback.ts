@@ -56,7 +56,7 @@ function segmentAt(t: number[], time: number): number {
 }
 
 /** 두 각도 사이를 짧은 쪽으로 보간 */
-function lerpAngle(a: number, b: number, f: number): number {
+export function lerpAngle(a: number, b: number, f: number): number {
   let d = b - a;
   d = Math.atan2(Math.sin(d), Math.cos(d));
   return a + d * f;
@@ -120,4 +120,28 @@ export function wheelAngle(distance: number, radius: number): number {
   if (!(radius > 0)) return 0;
   const a = -(distance / radius) % (2 * Math.PI);
   return a === 0 ? 0 : a; // −0 정리
+}
+
+/**
+ * 거리 d (m, 출발선부터) 에 도달하는 시간 (s). sampleLap 의 거리 계산을 거꾸로 푼 것 (같은 등가속도 가정):
+ *   d − s[k] = v0 τ + ½ a τ² → τ = (−v0 + √(v0² + 2a·Δd)) / a  (a ≈ 0 이면 Δd / v0)
+ * d 는 [0, length] 로 자른다. 셋업을 바꿀 때 같은 거리(진행률) 위치에서 이어 재생하는 데 쓴다.
+ */
+export function timeAtDistance(lap: LapResult, d: number): number {
+  const tr = lap.track;
+  const n = tr.x.length;
+  const T = lapDuration(lap);
+  const dc = Math.min(Math.max(Number.isNaN(d) ? 0 : d, 0), tr.length);
+  if (dc >= tr.length) return T;
+  let k = Math.min(Math.floor(dc / tr.ds), n - 1);
+  while (k > 0 && tr.s[k] > dc) k--;
+  while (k < n - 1 && tr.s[k + 1] <= dc) k++;
+  const dd = dc - tr.s[k];
+  const dt = lap.t[k + 1] - lap.t[k];
+  const v0 = lap.v[k];
+  const a = (lap.v[k + 1] - v0) / dt;
+  let tau: number;
+  if (Math.abs(a) < 1e-9) tau = v0 > 0 ? dd / v0 : 0;
+  else tau = (-v0 + Math.sqrt(Math.max(v0 * v0 + 2 * a * dd, 0))) / a;
+  return Math.min(lap.t[k] + Math.min(Math.max(tau, 0), dt), T);
 }

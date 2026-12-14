@@ -10,12 +10,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { applySetupPose, findPoseTargets } from '../app/carPose';
+import { applySetupPose, findPoseTargets, type PoseTargets } from '../app/carPose';
 import type { AeroSetup } from '../physics/aero';
 import type { CircuitId } from '../physics/circuits';
 import type { Track } from '../physics/track';
 import { placeCar, placeCarAt, type CarPlacement } from '../race/placement';
-import { wheelAngle, type LapSample } from '../race/playback';
+import { lerpAngle, wheelAngle, type LapSample } from '../race/playback';
+import { followAlpha } from '../race/timing';
 
 export type CameraView = 'chase' | 'side' | 'top';
 
@@ -47,8 +48,13 @@ const CAMERA_CANDIDATES: Record<Exclude<CameraView, 'top'>, [number, number, num
 const TOP_HEIGHT = 60;
 /** 카메라가 보는 점: 차 원점 위 0.5 m (가정값, 차체 가운데 높이쯤) */
 const LOOK_UP = 0.5;
-/** 재생 중 카메라를 목표 위치로 끌어당기는 비율 (프레임당, 가정값: 후보가 바뀔 때 툭 튀지 않게) */
-const FOLLOW = 0.15;
+/**
+ * 재생 중 카메라 따라가기 시간 상수 (s, 실제 시간 기준, 가정값).
+ *  - 방향(yaw): 짧게 → 코너에서 차 뒤에 붙어 있도록. 0.12 s 면 0.3 s 뒤 약 92 % 따라감
+ *  - 후보 위치(높이·거리) 바뀜: 길게 → 가림을 피해 올라갈 때 툭 튀지 않게
+ */
+const YAW_TAU = 0.12;
+const OFFSET_TAU = 0.4;
 /** 재생 중 가림 검사를 몇 프레임마다 할지 (가정값: 광선 검사가 프레임당 수 ms 라 줄임. 그 사이엔 앞서 고른 후보를 씀) */
 const OCCLUSION_EVERY = 8;
 
@@ -74,7 +80,10 @@ export class RaceViewer {
   private view: CameraView = 'chase';
   private wheels: { o: THREE.Object3D; r: number }[] = [];
   private trackObj: THREE.Object3D | null = null;
-  private camOff = new THREE.Vector3();
+  /** 카메라의 차 기준 상대 위치 (앞 +, 왼쪽 +, 위 +) 와 그 기준 방향. 따로 부드럽게 한다 */
+  private camLocal = new THREE.Vector3();
+  private camYaw = 0;
+  private poseTargets: PoseTargets | null = null;
   private followCount = 0;
   private lastCheckedView: CameraView | null = null;
   placement: CarPlacement | null = null;
@@ -112,7 +121,8 @@ export class RaceViewer {
   async loadCar(setup: AeroSetup, url = `${import.meta.env.BASE_URL}models/car.glb`): Promise<void> {
     const gltf = await this.loader.loadAsync(url);
     this.car = gltf.scene;
-    applySetupPose(findPoseTargets(this.car), setup);
+    this.poseTargets = findPoseTargets(this.car);
+    applySetupPose(this.poseTargets, setup);
     // 앞·뒤 차축 거리: 바퀴 노드(role = wheel)의 x 위치에서 읽는다
     const xs: number[] = [];
     this.car.traverse((o) => {
@@ -125,6 +135,21 @@ export class RaceViewer {
     if (xs.length) this.halfWheelbase = (Math.max(...xs) - Math.min(...xs)) / 2;
     this.car.rotation.order = 'YZX'; // 먼저 앞뒤 기울기(로컬 z), 그다음 좌우 방향(y)
     this.scene.add(this.car);
+  }
+
+  /** 셋업 자세(윙·디퓨저·차고)를 바꾼다 (셋업 화면과 같은 applySetupPose) */
+  setSetup(setup: AeroSetup): void {
+    if (!this.poseTargets || !this.car) return;
+    applySetupPose(this.poseTargets, setup);
+    this.car.updateMatrixWorld(true);
+    this.render();
+  }
+
+  /** 검증용: 지금 차 자세 (윙·디퓨저 회전 rad, 차체 높이 m) */
+  poseReport(): Record<string, number> {
+    const t = this.poseTargets;
+    const rot = (o: THREE.Object3D | undefined | null): number => (o ? o.rotation[(o.userData.axis ?? 'z') as 'x' | 'y' | 'z'] : NaN);
+    return { frontWing: rot(t?.frontWing), rearWing: rot(t?.rearWing), diffuser: rot(t?.diffuser), chassisY: t?.chassis?.position.y ?? NaN };
   }
 
   /** 서킷 트랙 glb 를 불러와 보여 준다 (서킷마다 한 번만 내려받고 저장) */
@@ -164,8 +189,8 @@ export class RaceViewer {
     return p;
   }
 
-  /** 재생: 보간된 한 순간에 차를 놓고 바퀴를 돌린다. follow = 카메라를 부드럽게 따라가게 할지 */
-  showSample(sm: LapSample, follow = false): CarPlacement {
+  /** 재생: 보간된 한 순간에 차를 놓고 바퀴를 돌린다. followDt = 지난 프레임 뒤 실제 시간 (s). 없으면 카메라를 바로 옮긴다 */
+  showSample(sm: LapSample, followDt?: number): CarPlacement {
     const p = placeCarAt(sm.x, sm.y, sm.z, sm.heading, this.halfWheelbase, this.groundAt);
     if (this.car) {
       this.car.position.set(p.position.x, p.position.y, p.position.z);
@@ -174,7 +199,7 @@ export class RaceViewer {
       this.car.updateMatrixWorld(true);
     }
     this.placement = p;
-    this.setView(this.view, follow);
+    this.setView(this.view, followDt);
     return p;
   }
 
@@ -197,40 +222,45 @@ export class RaceViewer {
 
   /**
    * 카메라: 차 뒤 위쪽 / 옆 / 위에서. 뒤·옆은 CAMERA_CANDIDATES 를 차례로 시험해 가려지지 않은 첫 위치를 쓴다
-   * (모두 가려지면 마지막 = 가장 높은 후보). follow = 재생 중 부드럽게 따라가기
+   * (모두 가려지면 마지막 = 가장 높은 후보). followDt = 재생 중 부드럽게 따라가기 (지난 프레임 뒤 실제 시간 s)
    */
-  setView(v: CameraView, follow = false): void {
+  setView(v: CameraView, followDt?: number): void {
+    const follow = followDt !== undefined;
     this.view = v;
     const p = this.placement;
     if (!p) return this.render();
     const c = new THREE.Vector3(p.position.x, p.position.y + LOOK_UP, p.position.z);
-    const fwd = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
-    const left = new THREE.Vector3(fwd.z, 0, -fwd.x); // 진행 방향 기준 왼쪽 (위에서 볼 때 반시계 90°)
-    let goal: THREE.Vector3;
+    // 가림 검사는 목표 방향(차 방향) 기준 후보 위치로 한다
+    const worldOf = (local: THREE.Vector3, yaw: number): THREE.Vector3 => {
+      const f = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const l = new THREE.Vector3(f.z, 0, -f.x); // 진행 방향 기준 왼쪽 (위에서 볼 때 반시계 90°)
+      return c.clone().add(f.multiplyScalar(local.x)).add(l.multiplyScalar(local.z)).add(new THREE.Vector3(0, local.y - LOOK_UP, 0));
+    };
+    let goalLocal: THREE.Vector3;
     if (v === 'top') {
-      goal = c.clone().add(fwd.clone().multiplyScalar(-0.01)).add(new THREE.Vector3(0, TOP_HEIGHT, 0));
+      goalLocal = new THREE.Vector3(-0.01, TOP_HEIGHT + LOOK_UP, 0);
       this.cameraCandidate = 0;
     } else {
       const list = CAMERA_CANDIDATES[v];
-      const at = (k: number): THREE.Vector3 => {
-        const [f, l, u] = list[k];
-        return c.clone().add(fwd.clone().multiplyScalar(f)).add(left.clone().multiplyScalar(l)).add(new THREE.Vector3(0, u - LOOK_UP, 0));
-      };
+      const at = (k: number): THREE.Vector3 => new THREE.Vector3(list[k][0], list[k][2], list[k][1]);
       const check = !follow || v !== this.lastCheckedView || this.followCount++ % OCCLUSION_EVERY === 0;
       if (check) {
         let k = 0;
-        while (k < list.length - 1 && this.blocked(c, at(k))) k++;
+        while (k < list.length - 1 && this.blocked(c, worldOf(at(k), p.yaw))) k++;
         this.cameraCandidate = k;
         this.lastCheckedView = v;
       }
-      goal = at(Math.min(this.cameraCandidate, list.length - 1));
+      goalLocal = at(Math.min(this.cameraCandidate, list.length - 1));
     }
-    // 차에 대한 상대 위치만 부드럽게 바꾼다 (절대 위치를 끌면 빠른 차 뒤로 카메라가 처진다)
-    const goalOff = goal.sub(c);
-    if (follow) this.camOff.lerp(goalOff, FOLLOW);
-    else this.camOff.copy(goalOff);
+    if (follow) {
+      this.camYaw = lerpAngle(this.camYaw, p.yaw, followAlpha(followDt, YAW_TAU));
+      this.camLocal.lerp(goalLocal, followAlpha(followDt, OFFSET_TAU));
+    } else {
+      this.camYaw = p.yaw;
+      this.camLocal.copy(goalLocal);
+    }
     this.controls.target.copy(c);
-    this.camera.position.copy(c).add(this.camOff);
+    this.camera.position.copy(worldOf(this.camLocal, this.camYaw));
     this.controls.update();
     this.render();
   }

@@ -393,7 +393,7 @@ def stage1():
     # S-덕트 출구: 노즈 윗면의 오목한 덕트 (안쪽 검정)
     sd = []
     for y in (-1.98, -1.86, -1.74, -1.64):
-        # 노즈 윗면 곡면(mono_section 의 ztop)을 그대로 따라 1.5 mm 위에 붙인다.
+        # 노즈 윗면 곡면(mono_section 의 ztop)을 그대로 따라 붙인다 (판 가운데가 표면 1.5 mm 위, 두께 1 mm 라 아랫면이 약 1 mm 위: 깜빡임 방지).
         # 예전에는 중앙 높이로 평평하게 만들어 가장자리가 최대 약 1 cm 떠 있었다. 노즈를 실제로
         # 파내지 않으므로 오목한 dip 도 몸체 안에 묻혀 안 보여서 뺐다 (평평한 검정 출구판으로 표현)
         k = next(i for i in range(len(MONO) - 1) if MONO[i][0] <= y <= MONO[i + 1][0])
@@ -403,7 +403,7 @@ def stage1():
         hz = (zt - zb) / 2
         sd.append([(x, y, zb + hz + hz * max(0.0, 1 - (x / w) ** 2.6) ** (1 / 2.6) + 0.0015)
                    for x in (0.0, 0.025, 0.05, 0.075, 0.09)])
-    loft("Nose_SDuct", sd, ["MAT_Inlet_Black"], closed=False, solid=0.004, bevel=0.001)
+    loft("Nose_SDuct", sd, ["MAT_Inlet_Black"], closed=False, solid=0.001, bevel=0.0)  # 두께 1 mm: 옆에서 봐도 턱이 안 보이게
     # 콕핏 테두리 (립) — 열린 부분 둘레를 따라가는 스윕
     rim = []
     for k in range(13):

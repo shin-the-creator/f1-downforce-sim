@@ -7,7 +7,7 @@ import { DEFAULT_MODEL, DEFAULT_SETUP, runSetup } from '../src/physics/model';
 import { parseWingCsv } from '../src/physics/aero';
 import { HeightField, liftAboveRoad } from '../src/race/heightField';
 import { DECAL_BIAS } from '../src/ui/raceViewer';
-import { GUIDE_DEFAULTS, guideDashes, guideKind, guideTilt, pointAtDistance } from '../src/race/guide';
+import { GUIDE_DEFAULTS, guideDashes, guideKind, guideTilt, pointAtDistance, speedKind } from '../src/race/guide';
 
 /** 레이스 3D: 도로 높이 격자, 도로 위 표시 맞추기, 주행 가이드 */
 
@@ -180,5 +180,14 @@ describe('주행 가이드: 멀리서는 서 있다가 다가오면 눕는다', 
         if (d.tilt === 0) for (const p of d.points) expect(p.up).toBe(0);
       }
     }
+  });
+});
+
+describe('주행 가이드 색: 지금 차 속도 대비', () => {
+  it('조각 속도가 많이 낮으면 빨강, 조금 낮으면 노랑, 같거나 높으면 초록', () => {
+    expect(speedKind(50, 80)).toBe('brake');
+    expect(speedKind(77, 80)).toBe('corner');
+    expect(speedKind(80, 80)).toBe('accel');
+    expect(speedKind(90, 80)).toBe('accel');
   });
 });

@@ -429,11 +429,19 @@ def stage1():
     rim = []
     for k in range(13):
         t = k / 12
-        y = -0.80 + 0.86 * t
-        w, zt = mono_at(y)
-        rin = 0.20 + 0.025 * math.sin(math.pi * t)
-        rim.append((rin, y, zt + 0.004))
-    rim = [(0.0, -0.83, 0.62)] + rim + [(0.0, 0.10, 0.71)]
+        y = -0.86 + 0.92 * t
+        # 콕핏 구멍 가장자리(mono_section 의 열린 단면 끝점: x = rin, z = ztop(rin) - 0.035)를 따라간다.
+        # 예전에는 고정 폭 0.20~0.225 와 차체 중앙 윗면 높이를 써서 가장자리 위로 떠 있었다
+        a, b = next((a, b) for a, b in zip(MONO, MONO[1:]) if a[0] <= y <= b[0])
+        f = (y - a[0]) / (b[0] - a[0])
+        w, zt, zb, o, rin = (a[j] + f * (b[j] - a[j]) for j in (1, 2, 3, 4, 5))
+        hz = (zt - zb) / 2
+        ztop = zb + hz + hz * max(0.0, 1 - (rin / w) ** 2.6) ** (1 / 2.6)
+        rim.append((rin, y, ztop - 0.035 * o + 0.006))
+    # 앞 끝: 구멍이 시작되는 곳(단면 -0.95 에서 열림 0 → -0.85 에서 0.55) 사이 닫힌 윗면 위. 예전 (0, -0.83, 0.62) 는 구멍 위 허공이었다
+    zf = mono_params(-0.95)[1]  # 열림 0 인 단면 (사이 단면은 선형 보간이라 열림이 조금만 있어도 가운데가 내려간다)
+    zr = mono_params(0.25)[1]  # 뒤 끝도 같은 이유로 열림이 0 인 0.25 위치 윗면 (예전 (0, 0.10, 0.71) 은 8 cm 떠 있었다)
+    rim = [(0.0, -0.95, zf + 0.006)] + rim + [(0.0, 0.25, zr + 0.006)]
     loft("Cockpit_Rim", sweep_loops(rim, ellipse2d(0.016, 0.01, 8)), ["MAT_Carbon_F1"], cap0=True, cap1=True, bevel=0.0)
 
     # 1-2 사이드포드 (왼쪽 +X 를 만들고 Mirror): 깊은 덕트 → 오버바이트 립 → 언더컷 → 코크 보틀
@@ -475,7 +483,13 @@ def stage1():
     loft("Mirror_Stalk", sweep_loops([(0.33, -0.45, 0.60), (0.42, -0.50, 0.66), (0.50, -0.52, 0.70)], ellipse2d(0.012, 0.006, 8)), ["MAT_Body_Paint"], cap0=True, cap1=True, bevel=0.0)
     hs = [superloop(0.53, 0.72, w, h, h, y, 3, 3, 16) for y, w, h in ((-0.60, 0.01, 0.006), (-0.57, 0.075, 0.03), (-0.50, 0.08, 0.033), (-0.48, 0.07, 0.028))]
     loft("Mirror_Housing", hs, ["MAT_Body_Paint"], cap0=True, cap1=False, bevel=0.002)
-    loft("Mirror_Glass", [superloop(0.53, 0.72, 0.066, 0.025, 0.025, y, 3, 3, 16) for y in (-0.484, -0.482)], ["MAT_Mirror_Glass"], cap0=True, cap1=True, bevel=0.0, sub=False)
+    # 거울면 크기 = 그 위치 하우징 단면(-0.50 → -0.48 사이 보간) - 0.5 mm. 예전 고정 크기(0.066×0.025)는 하우징 벽에서 3~5 mm 떠 있었다
+    gl = []
+    for y in (-0.484, -0.482):
+        f = (y + 0.50) / 0.02
+        w, h = 0.08 - 0.01 * f - 0.0005, 0.033 - 0.005 * f - 0.0005
+        gl.append(superloop(0.53, 0.72, w, h, h, y, 3, 3, 16))
+    loft("Mirror_Glass", gl, ["MAT_Mirror_Glass"], cap0=True, cap1=True, bevel=0.0, sub=False)
 
     # 1-3 에어박스 (롤후프 흡입구) + 샤크핀 + T-캠
     ab = [
@@ -1759,6 +1773,9 @@ if __name__ == "__main__":
         if n <= STAGE:
             fn()
     remap_2026()  # 차체를 2026 치수로 (서킷을 만들기 전에)
+    from attach_fix import attach_all
+
+    attach_all(loft, sweep_loops, ellipse2d)  # 떠 있는 부품을 붙인다 (렌더용·웹용 공통)
     if os.environ.get("EXPORT") == "web":
         # 웹용 경량 GLB: 1~3 단계 결과만 내보낸다 (렌더·서킷·셰이더 없음). public/models/car.glb 는 건드리지 않음
         from car_web_export import export_web

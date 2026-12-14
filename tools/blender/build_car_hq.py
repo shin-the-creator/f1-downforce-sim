@@ -308,8 +308,7 @@ def remap_2026():
                 continue
             vs = o.data.vertices
             if o.name.startswith(driver):  # 크기는 그대로, 위치만 옮김
-                yc = sum(v.co.y for v in vs) / len(vs)
-                dy = g(yc) - yc
+                dy = g(-0.35) - (-0.35)  # 콕핏 가운데 기준 한 값 → 헬멧·몸·팔·스티어링이 함께 움직임
                 for v in vs:
                     v.co.y += dy
                 continue
@@ -822,8 +821,28 @@ def stage3():
     for y, z0, w in ((-0.62, 0.17, 0.20), (-0.30, 0.17, 0.22), (-0.05, 0.20, 0.22), (0.02, 0.30, 0.21)):
         seat.append([(0.0, y, z0), (w * 0.6, y, z0), (w, y, z0 + 0.06), (w + 0.005, y, z0 + 0.30)])
     loft("Bucket_Seat", seat, ["MAT_Seat"], closed=False, solid=0.01, bevel=0.0)
-    torso = [superloop(0.0, cz, w, ht, hb, y, 2.4, 2.4, 16, half=True) for y, cz, w, ht, hb in ((-0.70, 0.40, 0.10, 0.06, 0.08), (-0.40, 0.46, 0.17, 0.09, 0.1), (-0.12, 0.56, 0.19, 0.07, 0.12), (-0.04, 0.60, 0.16, 0.05, 0.1), (0.0, 0.62, 0.05, 0.03, 0.04))]
-    loft("Driver_Torso", torso, ["MAT_Suit"], closed=False, cap0=True, cap1=True, bevel=0.0)
+    # 몸통: 가슴 → 명치 → 어깨 → 승모근 → 목. 단면을 촘촘히 두고 위쪽 지수를 바꿔 어깨 둥근 근육과 가슴 굴곡을 만든다 (치수 근사)
+    tor = [  # (y, cz, 반폭, 위, 아래, 위 지수)
+        (-0.72, 0.40, 0.11, 0.06, 0.08, 2.2),
+        (-0.55, 0.43, 0.15, 0.08, 0.09, 2.3),
+        (-0.40, 0.47, 0.175, 0.095, 0.10, 2.5),
+        (-0.27, 0.51, 0.19, 0.10, 0.11, 2.8),
+        (-0.16, 0.55, 0.205, 0.085, 0.12, 3.2),  # 어깨 (둥근 삼각근)
+        (-0.08, 0.585, 0.19, 0.06, 0.11, 2.6),
+        (-0.03, 0.60, 0.14, 0.045, 0.10, 2.2),  # 승모근
+        (0.0, 0.615, 0.06, 0.03, 0.05, 2.0),
+    ]
+    loft("Driver_Torso", [superloop(0.0, cz, w, ht, hb, y, e, 2.4, 20, half=True) for y, cz, w, ht, hb, e in tor], ["MAT_Suit"], closed=False, cap0=True, cap1=True, bevel=0.0)
+    # 팔: 어깨 → 위팔 → 팔꿈치 → 아래팔 → 손목 (스티어링 그립), 굵기가 변하는 원 단면 스윕 + 장갑
+    arm = [(0.185, -0.15, 0.585), (0.215, -0.25, 0.565), (0.225, -0.36, 0.545), (0.205, -0.45, 0.545), (0.17, -0.52, 0.55)]
+    loft("Driver_Arms", sweep_loops(arm, lambda t: ellipse2d(0.052 - 0.02 * t, 0.048 - 0.018 * t, 12)), ["MAT_Suit"], cap0=True, cap1=True, bevel=0.0)
+    glove = [superloop(0.155, 0.553, w, h, h, y, 2.3, 2.3, 12) for y, w, h in ((-0.515, 0.03, 0.028), (-0.545, 0.034, 0.034), (-0.575, 0.03, 0.03), (-0.59, 0.012, 0.012))]
+    loft("Driver_Gloves", glove, ["MAT_Belt"], cap0=True, cap1=True, bevel=0.0)
+    # 어깨 패드 (견장): 어깨 위에 덧댄 얇은 띠, 레드
+    pad = []
+    for y in (-0.22, -0.16, -0.10):
+        pad.append([(x, y, 0.55 + 0.085 * (1 - (x / 0.21) ** 3.2) ** (1 / 3.2) + 0.004) for x in (0.08, 0.12, 0.16, 0.19)])
+    loft("Driver_Shoulder_Pads", pad, ["MAT_Belt"], closed=False, solid=0.004, bevel=0.0)
     # 헬멧: 높이별 가로 단면(앞 가운데 → 옆 → 뒤 가운데 반쪽)을 아래→위로 로프트.
     # 아래 앞쪽은 턱 보호대가 튀어나오고, 뒤통수는 길게 빠짐. 눈 높이 단면은 앞쪽을 안으로 파서 아이포트를 만든다.
     y0 = -0.125
@@ -1072,6 +1091,205 @@ def shader_exhaust():
     b.inputs["Roughness"].default_value = 0.28
 
 
+def helmet_number_image(text="27", w=96, h=64):
+    """가상 드라이버 번호를 7-세그먼트 모양으로 그린 RGBA 이미지 (글꼴 파일 없이). 네이비 글자 + 레드 테두리"""
+    seg = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
+    img = bpy.data.images.new("Helmet_Number", w, h, alpha=True)
+    px = [0.0] * (w * h * 4)
+
+    def rect(x0, y0, x1, y1, col):
+        for yy in range(max(0, y0), min(h, y1)):
+            for xx in range(max(0, x0), min(w, x1)):
+                i = (yy * w + xx) * 4
+                px[i:i + 4] = col
+
+    navy, red = (0.01, 0.03, 0.09, 1.0), (0.72, 0.02, 0.025, 1.0)
+    cw, t = 34, 7
+    for pass_, grow, col in ((0, 2, red), (1, 0, navy)):
+        for k, ch in enumerate(text):
+            x0 = 10 + k * (cw + 10)
+            y0, y1 = 6, h - 6
+            ym = (y0 + y1) // 2
+            boxes = {
+                "a": (x0, y1 - t, x0 + cw, y1), "g": (x0, ym - t // 2, x0 + cw, ym + t // 2 + 1), "d": (x0, y0, x0 + cw, y0 + t),
+                "f": (x0, ym, x0 + t, y1), "b": (x0 + cw - t, ym, x0 + cw, y1), "e": (x0, y0, x0 + t, ym), "c": (x0 + cw - t, y0, x0 + cw, ym),
+            }
+            for sg in seg[ch]:
+                a, b_, c, d = boxes[sg]
+                rect(a - grow, b_ - grow, c + grow, d + grow, col)
+    img.pixels = px
+    img.pack()
+    return img
+
+
+def shader_helmet():
+    """
+    헬멧 그래픽 (가상 디자인): 정수리 네이비 캡 + 실버 띠 + 옆면 레드 사선 스트라이프 + 옆면 번호 27.
+    좌표 = 오브젝트(=월드) 좌표의 높이 z 와 앞뒤 y. 헬멧 중심 y 는 remap 후 약 −0.09.
+    """
+    m = MATS["MAT_Helmet_Paint"]
+    nt, b = m.node_tree, m.node_tree.nodes["Principled BSDF"]
+    N, L = nt.nodes.new, nt.links.new
+    tc = N("ShaderNodeTexCoord")
+    sx = N("ShaderNodeSeparateXYZ")
+    L(tc.outputs["Object"], sx.inputs["Vector"])
+    yc = -0.125 + (g26 := 0.035)
+
+    def band(src, lo, hi, soft=0.002):
+        a = N("ShaderNodeMapRange")
+        a.interpolation_type = "SMOOTHSTEP"
+        a.inputs["From Min"].default_value = lo - soft
+        a.inputs["From Max"].default_value = lo + soft
+        L(src, a.inputs["Value"])
+        if hi is None:
+            return a.outputs["Result"]
+        c = N("ShaderNodeMapRange")
+        c.interpolation_type = "SMOOTHSTEP"
+        c.inputs["From Min"].default_value = hi + soft
+        c.inputs["From Max"].default_value = hi - soft
+        L(src, c.inputs["Value"])
+        mm = N("ShaderNodeMath")
+        mm.operation = "MULTIPLY"
+        L(a.outputs["Result"], mm.inputs[0])
+        L(c.outputs["Result"], mm.inputs[1])
+        return mm.outputs["Value"]
+
+    # 사선 스트라이프: z − 0.35·(y − yc) 가 일정한 띠 → 앞이 낮고 뒤로 갈수록 올라감
+    tilt = N("ShaderNodeMath")
+    tilt.operation = "MULTIPLY_ADD"
+    tilt.inputs[1].default_value = -0.35
+    yrel = N("ShaderNodeMath")
+    yrel.operation = "SUBTRACT"
+    L(sx.outputs["Y"], yrel.inputs[0])
+    yrel.inputs[1].default_value = yc
+    L(yrel.outputs["Value"], tilt.inputs[0])
+    L(sx.outputs["Z"], tilt.inputs[2])
+    layers = [
+        (band(sx.outputs["Z"], 0.842, None), (0.010, 0.028, 0.085, 1)),  # 네이비 캡
+        (band(sx.outputs["Z"], 0.826, 0.838), (0.75, 0.76, 0.78, 1)),  # 실버 띠
+        (band(tilt.outputs["Value"], 0.806, 0.818), (0.72, 0.02, 0.025, 1)),  # 레드 사선
+        (band(tilt.outputs["Value"], 0.822, 0.826), (0.75, 0.76, 0.78, 1)),  # 실버 핀스트라이프
+    ]
+    col = None
+    prev = (0.92, 0.92, 0.9, 1)
+    for fac, c in layers:
+        mx = N("ShaderNodeMix")
+        mx.data_type = "RGBA"
+        if col is None:
+            mx.inputs["A"].default_value = prev
+        else:
+            L(col, mx.inputs["A"])
+        mx.inputs["B"].default_value = c
+        L(fac, mx.inputs["Factor"])
+        col = mx.outputs["Result"]
+    # 번호: 옆면(|x| > 0.07)에만, u = 0.5 + sign(x)·(y − yc)/0.13, v = (z − 0.70)/0.075
+    sg = N("ShaderNodeMath")
+    sg.operation = "SIGN"
+    L(sx.outputs["X"], sg.inputs[0])
+    uu = N("ShaderNodeMath")
+    uu.operation = "MULTIPLY"
+    L(sg.outputs["Value"], uu.inputs[0])
+    L(yrel.outputs["Value"], uu.inputs[1])
+    u2 = N("ShaderNodeMath")
+    u2.operation = "MULTIPLY_ADD"
+    u2.inputs[1].default_value = 1 / 0.13
+    u2.inputs[2].default_value = 0.5 + 0.03 / 0.13  # 조금 뒤쪽 (귀 위치)
+    L(uu.outputs["Value"], u2.inputs[0])
+    v2 = N("ShaderNodeMath")
+    v2.operation = "MULTIPLY_ADD"
+    v2.inputs[1].default_value = 1 / 0.075
+    v2.inputs[2].default_value = -0.70 / 0.075
+    L(sx.outputs["Z"], v2.inputs[0])
+    cmb = N("ShaderNodeCombineXYZ")
+    L(u2.outputs["Value"], cmb.inputs["X"])
+    L(v2.outputs["Value"], cmb.inputs["Y"])
+    im = N("ShaderNodeTexImage")
+    im.image = helmet_number_image()
+    im.extension = "CLIP"
+    im.interpolation = "Closest"
+    L(cmb.outputs["Vector"], im.inputs["Vector"])
+    ax = N("ShaderNodeMath")
+    ax.operation = "ABSOLUTE"
+    L(sx.outputs["X"], ax.inputs[0])
+    side = band(ax.outputs["Value"], 0.07, None, 0.01)
+    fa = N("ShaderNodeMath")
+    fa.operation = "MULTIPLY"
+    L(im.outputs["Alpha"], fa.inputs[0])
+    L(side, fa.inputs[1])
+    mx = N("ShaderNodeMix")
+    mx.data_type = "RGBA"
+    L(col, mx.inputs["A"])
+    L(im.outputs["Color"], mx.inputs["B"])
+    L(fa.outputs["Value"], mx.inputs["Factor"])
+    L(mx.outputs["Result"], b.inputs["Base Color"])
+
+
+def shader_suit():
+    """
+    노멕스 레이싱 슈트: 거칠기 0.85 (가정값), 촘촘한 직물 결(Wave 두 방향) + 큰 주름(늘어난 노이즈) 범프,
+    박음질 선: 앞뒤 방향 약 12 cm 마다 가는 홈 (가정값)
+    """
+    m = MATS["MAT_Suit"]
+    nt, b = m.node_tree, m.node_tree.nodes["Principled BSDF"]
+    N, L = nt.nodes.new, nt.links.new
+    b.inputs["Base Color"].default_value = (0.012, 0.03, 0.085, 1)  # 차체와 같은 네이비
+    b.inputs["Roughness"].default_value = 0.85
+    b.inputs["Sheen Weight"].default_value = 0.4  # 직물 솜털 반사
+    tc = N("ShaderNodeTexCoord")
+    weave = None
+    for d in ("X", "Y"):
+        wv = N("ShaderNodeTexWave")
+        wv.bands_direction = d
+        wv.inputs["Scale"].default_value = 900.0  # 직물 결 약 1 mm (가정값)
+        L(tc.outputs["Object"], wv.inputs["Vector"])
+        if weave is None:
+            weave = wv.outputs["Fac"]
+        else:
+            mm = N("ShaderNodeMath")
+            mm.operation = "MULTIPLY"
+            L(weave, mm.inputs[0])
+            L(wv.outputs["Fac"], mm.inputs[1])
+            weave = mm.outputs["Value"]
+    mp = N("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (6.0, 22.0, 6.0)  # 주름: 앞뒤(팔·몸 길이) 방향으로 접힘
+    L(tc.outputs["Object"], mp.inputs["Vector"])
+    wr = N("ShaderNodeTexNoise")
+    wr.inputs["Detail"].default_value = 3.0
+    L(mp.outputs["Vector"], wr.inputs["Vector"])
+    st = N("ShaderNodeTexWave")
+    st.bands_direction = "Y"
+    st.wave_profile = "SAW"
+    st.inputs["Scale"].default_value = 1.6  # 박음질 간격 약 12 cm (가정값)
+    L(tc.outputs["Object"], st.inputs["Vector"])
+    stl = N("ShaderNodeMath")
+    stl.operation = "GREATER_THAN"
+    stl.inputs[1].default_value = 0.985  # 선 굵기 약 2 mm
+    L(st.outputs["Fac"], stl.inputs[0])
+    b1 = N("ShaderNodeBump")
+    b1.inputs["Strength"].default_value = 0.08
+    b1.inputs["Distance"].default_value = 0.0003
+    L(weave, b1.inputs["Height"])
+    b2 = N("ShaderNodeBump")
+    b2.inputs["Strength"].default_value = 0.35
+    b2.inputs["Distance"].default_value = 0.004
+    L(wr.outputs["Fac"], b2.inputs["Height"])
+    L(b1.outputs["Normal"], b2.inputs["Normal"])
+    b3 = N("ShaderNodeBump")
+    b3.invert = True
+    b3.inputs["Strength"].default_value = 0.6
+    b3.inputs["Distance"].default_value = 0.001
+    L(stl.outputs["Value"], b3.inputs["Height"])
+    L(b2.outputs["Normal"], b3.inputs["Normal"])
+    L(b3.outputs["Normal"], b.inputs["Normal"])
+    # 박음질 선은 실버 실 (색도 살짝)
+    mx = N("ShaderNodeMix")
+    mx.data_type = "RGBA"
+    mx.inputs["A"].default_value = (0.012, 0.03, 0.085, 1)
+    mx.inputs["B"].default_value = (0.25, 0.25, 0.27, 1)
+    L(stl.outputs["Value"], mx.inputs["Factor"])
+    L(mx.outputs["Result"], b.inputs["Base Color"])
+
+
 def shader_misc():
     b = MATS["MAT_Visor_Iridium"].node_tree.nodes["Principled BSDF"]
     b.inputs["Thin Film Thickness"].default_value = 420.0  # 이리듐 무지개 반사
@@ -1308,6 +1526,8 @@ def setup_cinematic():
             continue
         for o in c.objects:
             if o.name.startswith(spin) and o.type == "MESH":
+                # 1/60 초 동안 바퀴는 약 2.6 rad 돈다 → 직선 보간이면 잔상이 곧게 나오므로 회전 경로를 15 단계로 나눔
+                o.cycles.motion_steps = 15
                 yc = YF if o.name.endswith(("Front",)) or "_Front" in o.name else YR
                 piv = Vector((0.0, yc, TYRE_R))
                 for v in o.data.vertices:
@@ -1355,6 +1575,8 @@ def stage4():
     shader_exhaust()
     shader_misc()
     shader_tyre_graining()
+    shader_helmet()
+    shader_suit()
     weathering("MAT_Brake_Carbon", (0.16, 0.13, 0.11), 0.45, heat=[(0.15, (0.55, 0.22, 0.05, 1)), (0.3, (0.06, 0.055, 0.05, 1))])
     weathering("MAT_Caliper", (0.12, 0.10, 0.08), 0.35, heat=[(0.12, (0.35, 0.2, 0.45, 1)), (0.25, (0.75, 0.6, 0.1, 1))])
     weathering("MAT_Rim_Magnesium", (0.14, 0.12, 0.10), 0.3)
@@ -1414,7 +1636,7 @@ def stage4():
 
 
 # ═════════════════════ 렌더 ═════════════════════
-def shot(path, loc, target, lens=50, samples=32, res=(1280, 720), scale=100, fstop=None, blur=False, rig=None):
+def shot(path, loc, target, lens=50, samples=32, res=(1280, 720), scale=100, fstop=None, blur=False, rig=None, shutter_s=1 / 250):
     """fstop 을 주면 피사계 심도 (초점 = target), blur 면 1/250 초 셔터의 모션 블러 + 차와 함께 움직이는 카메라"""
     sc = bpy.context.scene
     cam = bpy.data.objects.get("Render_Camera")
@@ -1434,7 +1656,7 @@ def shot(path, loc, target, lens=50, samples=32, res=(1280, 720), scale=100, fst
         if blur:
             cam.parent = rig  # 카메라가 차와 같이 움직임 → 배경·바퀴만 흐름
     sc.render.use_motion_blur = blur
-    sc.render.motion_blur_shutter = sc.render.fps / 250.0  # 1/250 초 (가정값)
+    sc.render.motion_blur_shutter = sc.render.fps * shutter_s  # 셔터 시간(초) × fps = 프레임 단위 (셔터 값은 가정값)
     sc.camera = cam
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -1521,11 +1743,13 @@ if __name__ == "__main__":
             ("f1hq_side", (8.5, 0.0, 0.7), (0, 0, 0.45), 45, None, False),
             ("f1hq_detail_wheel", (2.0, -2.9, 0.75), (0.79, -1.7, 0.36), 55, 2.8, False),
             ("f1hq_detail_cockpit", (0.75, -1.55, 1.12), (0, -0.2, 0.74), 40, 3.2, False),
-            ("f1hq_tracking", (5.2, -1.2, 0.55), (0, -0.2, 0.45), 35, None, True),  # 주행 패닝 샷
+            # 주행 패닝 샷: 셔터 1/60 초 (가정값, 모터스포츠 패닝 촬영에서 흔히 쓰는 범위)
+            # 200 km/h(55.56 m/s, 가정값) → 1/60 초 동안 배경 약 0.93 m 흐름, 바퀴 약 2.6 rad(150°) 회전
+            ("f1hq_tracking", (5.2, -1.2, 0.55), (0, -0.2, 0.45), 35, None, True),
         ]
         for name, loc, tgt, lens, fs, bl in views:
             if not only or name in only.split(","):
-                shot(IMG / f"{name}.jpg", loc, tgt, lens, s, R, sc, fstop=fs, blur=bl, rig=rig)
+                shot(IMG / f"{name}.jpg", loc, tgt, lens, s, R, sc, fstop=fs, blur=bl, rig=rig, shutter_s=1 / 60 if bl else 1 / 250)
     summary()
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "f1_hq.blend"))
     sys.stdout.flush()

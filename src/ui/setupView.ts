@@ -13,6 +13,7 @@ import { CIRCUITS, type CircuitId } from '../physics/circuits';
 import { DEFAULT_MODEL, DEFAULT_SETUP, runSetup, type SetupResult } from '../physics/model';
 import { clampSetup, SETUP_SLIDERS } from '../physics/setupRanges';
 import { setSharedSetup } from '../app/setupState';
+import { searchFastestSetup } from '../physics/setupSearch';
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Legend, Tooltip, Filler);
 
@@ -48,6 +49,8 @@ export function mountSetup(root: HTMLElement): void {
         <h2 style="margin-top:16px">셋업 <span class="sub">슬라이더를 움직이면 바로 다시 계산</span></h2>
         ${sliders}
         <div class="chips"><button class="chip" data-preset="default">기준으로 되돌리기</button>${presetBtns}</div>
+        <div class="chips"><button class="chip" id="su-best">가장 빠른 셋업 자동 완성</button><span class="muted" id="su-best-msg"></span></div>
+        <p class="muted" style="margin:6px 0 0">지금 서킷에서 이 화면과 같은 계산(같은 물리 모델·고정 근사 레이싱 라인)으로 슬라이더 범위·칸 안의 셋업을 찾아 랩타임이 가장 짧은 값으로 채웁니다. 모든 조합을 다 재지는 않으며, 한 칸씩 바꿔도 더 빨라지지 않는 값입니다. 모델 값 대부분이 가정값이라 실제 F1 최적 셋업은 아닙니다.</p>
         <p class="muted" style="margin:10px 0 0">슬라이더 범위는 가정값입니다 (윙은 윙 데이터 범위 0~20°). 자세한 내용은 <code>docs/assumptions.md</code>.</p>
       </div>
       <div class="card">
@@ -192,5 +195,31 @@ export function mountSetup(root: HTMLElement): void {
       update();
     }),
   );
+  // 가장 빠른 셋업 자동 완성: 화면이 멈추지 않도록 조금씩 나눠 계산
+  const bestBtn = $<HTMLButtonElement>('su-best');
+  const bestMsg = $('su-best-msg');
+  bestBtn.addEventListener('click', () => {
+    const c = circuit;
+    const tr = getTrack(c, true);
+    const gen = searchFastestSetup((s) => runSetup(tr, s, getWing(), DEFAULT_MODEL).lap.lapTime, [setup, DEFAULT_SETUP, ...PRESETS.map((p) => p.setup)]);
+    bestBtn.disabled = true;
+    root.querySelectorAll<HTMLButtonElement>('[data-circuit]').forEach((b) => (b.disabled = true));
+    const t0 = performance.now();
+    const step = (): void => {
+      const r = gen.next();
+      if (!r.done) {
+        bestMsg.textContent = `계산 중… ${Math.round(r.value * 100)}%`;
+        setTimeout(step, 0);
+        return;
+      }
+      const before = runSetup(tr, setup, getWing(), DEFAULT_MODEL).lap.lapTime;
+      setup = r.value.setup;
+      bestBtn.disabled = false;
+      root.querySelectorAll<HTMLButtonElement>('[data-circuit]').forEach((b) => (b.disabled = false));
+      bestMsg.textContent = `${CIRCUITS[c].name}: ${fmtLap(r.value.lapTime)} (이전 셋업 대비 ${sgn(r.value.lapTime - before)} s · 셋업 ${r.value.evaluations}개 계산 · ${((performance.now() - t0) / 1000).toFixed(1)} 초)`;
+      update();
+    };
+    step();
+  });
   update();
 }

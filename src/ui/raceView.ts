@@ -344,6 +344,7 @@ export function mountRace(root: HTMLElement): void {
           gaps: () => v.measureGaps(),
           body: () => v.bodyGap(),
           guide: () => v.guideClearance(),
+          susp: () => v.suspensionTravel(),
           free: () => v.freeCamera,
           cam: () => v.cameraState(),
           lifted: () => v.liftedDecals,

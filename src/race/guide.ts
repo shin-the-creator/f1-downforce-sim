@@ -5,7 +5,9 @@
  * - 색 구분: 랩 결과의 주행 상태(lap.regime)를 그대로 쓴다. 새 물리 계산은 하지 않는다.
  *     brake  → 제동 구간,  corner → 코너 (그립 한계 속도로 도는 곳),  accel·top → 가속·최고 속도
  * - 조각은 서킷 위 고정 거리(조각+틈 간격의 배수)에서 시작해, 차가 달려도 조각이 도로에 붙어 있는 것처럼 보인다.
- * 길이·간격·범위는 화면에서 읽기 쉽게 고른 가정값이다.
+ * - 세움 → 눕힘: 멀리 있는 조각은 가까운 끝(경첩)을 도로에 붙인 채 세워 두고(90°), 차가 다가오면 앞으로 넘어져 도로에 눕는다(0°).
+ *   경첩은 늘 도로 위라 조각이 뜨지 않는다. 세운 조각은 차에서 보면 정면을 보는 판이다.
+ * 길이·간격·범위·세움/눕힘 거리는 화면에서 읽기 쉽게 고른 가정값이다.
  */
 import type { LapResult } from '../physics/lapsim';
 
@@ -22,9 +24,19 @@ export interface GuideOptions {
   gap: number;
   /** 조각 안 점 간격 (m): 곡선·경사를 따라가도록 잘게. 가정값 */
   step: number;
+  /** 조각 시작이 차에서 이 거리 안이면 완전히 눕는다 (m). 가정값 */
+  flatWithin: number;
+  /** 이 거리보다 멀면 완전히 서 있다 (m). 가정값. 사이에서는 부드럽게 넘어진다 */
+  uprightBeyond: number;
 }
 
-export const GUIDE_DEFAULTS: GuideOptions = { startAhead: 4, range: 120, dash: 3, gap: 2, step: 0.5 };
+export const GUIDE_DEFAULTS: GuideOptions = { startAhead: 4, range: 120, dash: 3, gap: 2, step: 0.5, flatWithin: 25, uprightBeyond: 60 };
+
+/** 차에서 조각 시작까지 거리 → 세운 각도 (rad, 0 = 누움, π/2 = 섬). 부드러운 계단 함수 */
+export function guideTilt(ahead: number, opt: GuideOptions = GUIDE_DEFAULTS): number {
+  const t = Math.min(1, Math.max(0, (ahead - opt.flatWithin) / (opt.uprightBeyond - opt.flatWithin)));
+  return (Math.PI / 2) * t * t * (3 - 2 * t);
+}
 
 export interface GuidePoint {
   /** 물리 데이터 좌표 (m) */
@@ -34,10 +46,14 @@ export interface GuidePoint {
   heading: number;
   /** 서킷 거리 (m, 0 ~ length) */
   s: number;
+  /** 도로 위로 올릴 높이 (m): 세운 조각에서 경첩부터의 높이. 누우면 0 */
+  up: number;
 }
 
 export interface GuideDash {
   kind: GuideKind;
+  /** 세운 각도 (rad, 0 = 누움) */
+  tilt: number;
   points: GuidePoint[];
 }
 
@@ -47,7 +63,7 @@ export function guideKind(regime: string): GuideKind {
 }
 
 /** 거리 s (한 바퀴를 넘으면 다시 처음부터) 의 선 위 점 (앞뒤 점 직선 보간) */
-export function pointAtDistance(lap: LapResult, s: number): GuidePoint & { index: number } {
+export function pointAtDistance(lap: LapResult, s: number): Omit<GuidePoint, 'up'> & { index: number } {
   const tr = lap.track;
   const n = tr.x.length;
   const L = tr.length;
@@ -68,14 +84,17 @@ export function guideDashes(lap: LapResult, carS: number, opt: GuideOptions = GU
   const out: GuideDash[] = [];
   for (let a = Math.ceil(from / period) * period; a < to; a += period) {
     const b = Math.min(a + opt.dash, to);
+    const tilt = guideTilt(a - carS, opt);
     const points: GuidePoint[] = [];
     const m = Math.max(1, Math.ceil((b - a) / opt.step));
     for (let q = 0; q <= m; q++) {
-      const p = pointAtDistance(lap, a + ((b - a) * q) / m);
-      points.push({ x: p.x, y: p.y, heading: p.heading, s: p.s });
+      // 경첩(a)에서 조각을 따라 u 만큼: 도로 방향으로 u·cos, 위로 u·sin
+      const u = ((b - a) * q) / m;
+      const p = pointAtDistance(lap, a + u * Math.cos(tilt));
+      points.push({ x: p.x, y: p.y, heading: p.heading, s: p.s, up: u * Math.sin(tilt) });
     }
     const mid = pointAtDistance(lap, (a + b) / 2);
-    out.push({ kind: guideKind(lap.regime[mid.index]), points });
+    out.push({ kind: guideKind(lap.regime[mid.index]), tilt, points });
   }
   return out;
 }

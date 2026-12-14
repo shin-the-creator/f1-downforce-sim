@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { applySetupPose, findPoseTargets, type PoseTargets } from '../app/carPose';
+import { SuspensionRig } from './suspensionRig';
 import type { AeroSetup } from '../physics/aero';
 
 export class CarViewer {
@@ -18,6 +19,7 @@ export class CarViewer {
   private controls: OrbitControls;
   private targets: PoseTargets = {};
   private pending: AeroSetup | null = null;
+  private rig: SuspensionRig | null = null;
   private ro: ResizeObserver;
 
   constructor(private host: HTMLElement) {
@@ -57,7 +59,9 @@ export class CarViewer {
     const gltf = await new GLTFLoader().loadAsync(url);
     this.scene.add(gltf.scene);
     this.targets = findPoseTargets(gltf.scene);
+    this.rig = new SuspensionRig(gltf.scene);
     if (this.pending) applySetupPose(this.targets, this.pending);
+    this.rig.apply();
     this.render();
   }
 
@@ -65,6 +69,7 @@ export class CarViewer {
   setSetup(s: AeroSetup): void {
     this.pending = s;
     applySetupPose(this.targets, s);
+    this.rig?.apply(); // 차고를 바꿔도 업라이트·브레이크·링크 바깥 끝이 바퀴에 붙어 있게
     this.render();
   }
 

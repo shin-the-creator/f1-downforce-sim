@@ -7,7 +7,7 @@ import { DEFAULT_MODEL, DEFAULT_SETUP, runSetup } from '../src/physics/model';
 import { parseWingCsv } from '../src/physics/aero';
 import { HeightField, liftAboveRoad } from '../src/race/heightField';
 import { DECAL_BIAS } from '../src/ui/raceViewer';
-import { GUIDE_DEFAULTS, guideDashes, guideKind, pointAtDistance } from '../src/race/guide';
+import { GUIDE_DEFAULTS, guideDashes, guideKind, guideTilt, pointAtDistance } from '../src/race/guide';
 
 /** 레이스 3D: 도로 높이 격자, 도로 위 표시 맞추기, 주행 가이드 */
 
@@ -142,5 +142,43 @@ describe('주행 가이드 (순수 함수)', () => {
     const kinds = new Set<string>();
     for (let s = 0; s < tr.length; s += 100) for (const d of guideDashes(lap, s)) kinds.add(d.kind);
     expect([...kinds].sort()).toEqual(['accel', 'brake', 'corner']);
+  });
+});
+
+describe('주행 가이드: 멀리서는 서 있다가 다가오면 눕는다', () => {
+  const root = new URL('../', import.meta.url);
+  const c = CIRCUITS.monza;
+  const wing = parseWingCsv(readFileSync(new URL('data/wing_data.csv', root), 'utf8'));
+  const tr = buildCircuit('monza', readFileSync(new URL(c.csvPath, root), 'utf8'), {}, readFileSync(new URL(c.zPath, root), 'utf8'));
+  const lap = runSetup(tr, DEFAULT_SETUP, wing, DEFAULT_MODEL).lap;
+  const o = GUIDE_DEFAULTS;
+
+  it('각도: 가까우면 0, 멀면 90°, 그 사이는 거리에 따라 늘기만 함', () => {
+    expect(guideTilt(o.startAhead)).toBe(0);
+    expect(guideTilt(o.flatWithin)).toBe(0);
+    expect(guideTilt(o.uprightBeyond)).toBeCloseTo(Math.PI / 2, 12);
+    expect(guideTilt(o.startAhead + o.range)).toBeCloseTo(Math.PI / 2, 12);
+    let prev = -1;
+    for (let d = 0; d <= 130; d += 0.5) {
+      const t = guideTilt(d);
+      expect(t).toBeGreaterThanOrEqual(prev);
+      prev = t;
+    }
+  });
+
+  it('경첩(첫 점)은 늘 도로 위(up = 0), 조각 길이는 세워도 그대로, 누운 조각은 up = 0', () => {
+    for (const carS of [0, 777.7, 3000]) {
+      const ds = guideDashes(lap, carS);
+      expect(ds.some((d) => d.tilt === 0)).toBe(true);
+      expect(ds.some((d) => d.tilt > 1.5)).toBe(true);
+      for (const [k, d] of ds.entries()) {
+        expect(d.points[0].up).toBe(0);
+        if (k === ds.length - 1) continue; // 마지막 조각은 범위 끝에서 잘릴 수 있음
+        const last = d.points[d.points.length - 1];
+        const along = (((last.s - d.points[0].s) % tr.length) + tr.length) % tr.length;
+        expect(Math.hypot(along, last.up)).toBeCloseTo(o.dash, 1);
+        if (d.tilt === 0) for (const p of d.points) expect(p.up).toBe(0);
+      }
+    }
   });
 });

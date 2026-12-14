@@ -25,6 +25,8 @@ import { lerpAngle, wheelAngle, type LapSample } from '../race/playback';
 import { followAlpha } from '../race/timing';
 import { decalDepthBias, HeightField, liftAboveRoad } from '../race/heightField';
 import { guideDashes, type GuideKind } from '../race/guide';
+import { CORNERS, wheelTravel, type Corner } from '../race/suspension';
+import { SuspensionRig } from './suspensionRig';
 import type { LapResult } from '../physics/lapsim';
 
 export type CameraView = 'chase' | 'side' | 'top';
@@ -127,6 +129,7 @@ export class RaceViewer {
   private surfaceField: HeightField | null = null;
   private fields = new Map<CircuitId, { road: HeightField; surface: HeightField; lifted: number }>();
   private guide: THREE.Mesh;
+  private rig: SuspensionRig | null = null;
   private guideOn = true;
   /** 자유 시점 (사용자가 돌리거나 확대함) */
   private userOrbit = false;
@@ -243,6 +246,8 @@ export class RaceViewer {
       if (o.userData?.role === 'wheel') zs.push(o.position.z);
     });
     if (zs.length) this.halfTrack = (Math.max(...zs) - Math.min(...zs)) / 2;
+    this.rig = new SuspensionRig(this.car);
+    this.rig.apply();
     this.car.rotation.order = 'YZX'; // 먼저 좌우 기울기(로컬 x, roll), 앞뒤 기울기(로컬 z), 그다음 방향(y)
     this.scene.add(this.car);
   }
@@ -251,6 +256,7 @@ export class RaceViewer {
   setSetup(setup: AeroSetup): void {
     if (!this.poseTargets || !this.car) return;
     applySetupPose(this.poseTargets, setup);
+    this.rig?.apply({ ...this.rig.travel }); // 차고가 바뀌어도 바퀴 쪽 부품을 바퀴에 붙여 둔다
     this.car.updateMatrixWorld(true);
     this.render();
   }
@@ -319,7 +325,7 @@ export class RaceViewer {
     this.render();
   }
 
-  /** 주행 가이드를 차 앞(거리 carS)에 다시 놓는다. 표면 높이 + GUIDE_LIFT, 가로는 평평 */
+  /** 주행 가이드를 차 앞(거리 carS)에 다시 놓는다. 표면 높이 + GUIDE_LIFT (+ 세운 조각의 높이), 가로는 평평 */
   updateGuide(lap: LapResult, carS: number): void {
     if (!this.guideOn) return;
     const pos: number[] = [];
@@ -336,7 +342,7 @@ export class RaceViewer {
           const x = p.x + (side * GUIDE_WIDTH * nx) / 2;
           const y = p.y + (side * GUIDE_WIDTH * ny) / 2;
           const h = this.surfaceAt(x, -y) ?? this.groundAt(x, -y) ?? lap.track.z?.[0] ?? 0;
-          pos.push(x, h + GUIDE_LIFT, -y);
+          pos.push(x, h + GUIDE_LIFT + p.up, -y);
           col.push(c.r, c.g, c.b);
         }
       }
@@ -367,6 +373,36 @@ export class RaceViewer {
     return { min, max, vertices: p.count };
   }
 
+  /**
+   * 서스펜션: 차체를 놓은 뒤 바퀴마다 타이어 바닥이 노면에 닿도록 위아래로 움직인다 (src/race/suspension.ts).
+   * 바퀴 중심(움직이기 전)의 월드 위치 아래 도로 높이를 찾는다. 도로를 못 찾으면 그 바퀴는 움직이지 않는다.
+   */
+  private settleWheels(p: CarPlacement): void {
+    if (!this.car || !this.rig?.ready) return;
+    const travel: Partial<Record<Corner, number>> = {};
+    const v = new THREE.Vector3();
+    for (const c of CORNERS) {
+      const w = this.rig.wheel(c)!;
+      v.set(w.o.position.x, w.baseY, w.o.position.z);
+      this.car.localToWorld(v);
+      const g = this.groundAt(v.x, v.z);
+      // 바퀴 앞뒤 ±반지름 의 노면 높이로 그 자리 경사
+      const fx = Math.cos(p.yaw);
+      const fz = -Math.sin(p.yaw);
+      const ga = this.groundAt(v.x + fx * w.r, v.z + fz * w.r);
+      const gb = this.groundAt(v.x - fx * w.r, v.z - fz * w.r);
+      const slope = ga !== null && gb !== null ? Math.atan((ga - gb) / (2 * w.r)) : 0;
+      if (g !== null) travel[c] = wheelTravel(v.y, g, w.r, p.pitch, p.roll, undefined, slope);
+    }
+    this.rig.apply(travel);
+    this.car.updateMatrixWorld(true);
+  }
+
+  /** 검증용: 바퀴 움직임 (차 로컬 y, m) */
+  suspensionTravel(): Record<Corner, number> | null {
+    return this.rig ? { ...this.rig.travel } : null;
+  }
+
   /** 레이싱 라인의 점 i 에 차를 놓는다 (출발점 = 0) */
   placeAt(track: Track, i: number): CarPlacement {
     const p = placeCar(track, i, this.halfWheelbase, this.groundAt, this.halfTrack);
@@ -374,6 +410,7 @@ export class RaceViewer {
       this.car.position.set(p.position.x, p.position.y, p.position.z);
       this.car.rotation.set(p.roll, p.yaw, p.pitch);
       this.car.updateMatrixWorld(true);
+      this.settleWheels(p);
     }
     this.placement = p;
     this.setView(this.view);
@@ -388,6 +425,7 @@ export class RaceViewer {
       this.car.rotation.set(p.roll, p.yaw, p.pitch);
       for (const w of this.wheels) w.o.rotation.z = wheelAngle(sm.distance, w.r);
       this.car.updateMatrixWorld(true);
+      this.settleWheels(p);
     }
     this.placement = p;
     this.setView(this.view, followDt);
@@ -568,16 +606,17 @@ export class RaceViewer {
       const tyre = /^Tyre_(FL|FR|RL|RR)/.exec(m.name);
       const isFloor = /^Floor/.test(m.name);
       if (!tyre && !isFloor) return;
+      // 꼭짓점마다 바로 아래 노면과의 간격 중 최소 (경사면에서는 가장 낮은 꼭짓점이 접점이 아니므로)
       const pos = m.geometry.attributes.position;
-      let low = new THREE.Vector3(0, Infinity, 0);
+      let gap = Infinity;
       for (let k = 0; k < pos.count; k++) {
         v.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
-        if (v.y < low.y) low = v.clone();
+        const g = this.groundAt(v.x, v.z);
+        if (g !== null) gap = Math.min(gap, v.y - g);
       }
-      const g = this.groundAt(low.x, low.z);
-      if (g === null) return;
-      if (tyre) tyres[tyre[1]] = Math.min(tyres[tyre[1]] ?? Infinity, low.y - g);
-      else floor = Math.min(floor, low.y - g);
+      if (gap === Infinity) return;
+      if (tyre) tyres[tyre[1]] = Math.min(tyres[tyre[1]] ?? Infinity, gap);
+      else floor = Math.min(floor, gap);
     });
     return { tyres, floor };
   }

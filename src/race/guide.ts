@@ -18,7 +18,7 @@ export interface GuideOptions {
   startAhead: number;
   /** 이만큼 앞까지 (m). 가정값 */
   range: number;
-  /** 조각 길이 (m). 가정값 */
+  /** 조각 길이 (m) = 세웠을 때 높이. 가정값: 세운 조각이 장대가 아니라 낮은 도미노 판으로 보이도록 */
   dash: number;
   /** 조각 사이 틈 (m). 가정값 */
   gap: number;
@@ -30,7 +30,7 @@ export interface GuideOptions {
   uprightBeyond: number;
 }
 
-export const GUIDE_DEFAULTS: GuideOptions = { startAhead: 4, range: 120, dash: 3, gap: 2, step: 0.5, flatWithin: 25, uprightBeyond: 60 };
+export const GUIDE_DEFAULTS: GuideOptions = { startAhead: 4, range: 120, dash: 1.5, gap: 3.5, step: 0.25, flatWithin: 20, uprightBeyond: 45 };
 
 /** 차에서 조각 시작까지 거리 → 세운 각도 (rad, 0 = 누움, π/2 = 섬). 부드러운 계단 함수 */
 export function guideTilt(ahead: number, opt: GuideOptions = GUIDE_DEFAULTS): number {

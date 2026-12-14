@@ -47,8 +47,8 @@ export const DECAL_BIAS = 0.08;
 const DECALS = /^(Track_Rubber|Track_Line_[LR]|Track_Kerbs_[LR]|StartLine|Start_Grid)$/;
 /** 주행 가이드를 표면보다 얼마나 띄울지 (m, 가정값: 고무 자국 위한도 3 cm 와 겹치지 않게 그 위 1 cm) */
 const GUIDE_LIFT = 0.01;
-/** 주행 가이드 폭 (m, 가정값: 차 폭 약 2 m 의 1/4) */
-const GUIDE_WIDTH = 0.5;
+/** 주행 가이드 폭 (m, 가정값: 차 폭 약 2 m 의 절반. 세웠을 때 도미노 판처럼 보이도록 길이보다 조금 좁게) */
+const GUIDE_WIDTH = 1.0;
 /** 주행 가이드 색 (가정값): 제동 빨강, 코너 노랑, 가속 초록 */
 export const GUIDE_COLORS: Record<GuideKind, number> = { brake: 0xe5484d, corner: 0xf5b524, accel: 0x34d17a };
 /** 자유 시점 카메라 거리 범위 (m, 가정값): 차 길이 약 5.6 m 의 절반 + 여유 ~ 서킷 일부가 보이는 높이 */

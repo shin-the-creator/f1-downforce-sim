@@ -3,7 +3,9 @@
  *  - 트랙: public/models/{monza,monaco}_track.glb (경기장 glb 는 아직 안 씀)
  *  - 차: public/models/car.glb (이름·계층·colorZone 은 바꾸지 않고, 셋업 자세만 적용)
  *  - 차 높이: 앞·뒤 차축 아래 도로(Track_Asphalt)에 위에서 광선을 쏴서 맞춘다 (src/race/placement.ts)
- *  - 화면이 바뀔 때만 다시 그린다 (재생 루프는 다음 단계)
+ *  - 재생: raceView.ts 가 랩 결과를 시간으로 찾아(src/race/playback.ts) showSample 로 차를 옮긴다.
+ *    재생 중이 아닐 때는 화면이 바뀔 때만 다시 그린다.
+ *  - 추적 카메라: 차와 카메라 사이를 트랙 모델(방호벽·펜스 등)이 막으면 더 가깝고 높은 후보 위치로 옮긴다
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -12,12 +14,43 @@ import { applySetupPose, findPoseTargets } from '../app/carPose';
 import type { AeroSetup } from '../physics/aero';
 import type { CircuitId } from '../physics/circuits';
 import type { Track } from '../physics/track';
-import { placeCar, type CarPlacement } from '../race/placement';
+import { placeCar, placeCarAt, type CarPlacement } from '../race/placement';
+import { wheelAngle, type LapSample } from '../race/playback';
 
 export type CameraView = 'chase' | 'side' | 'top';
 
 /** 도로 위에서 광선을 쏘는 높이 (m). 두 서킷 고도(약 0~210 m)보다 충분히 높은 가정값 */
 const RAY_TOP = 2000;
+
+/**
+ * 카메라 후보 위치 (차 기준: 앞(+)/뒤(−) m, 옆(왼쪽 +) m, 위 m). 앞 것부터 시험해 처음으로 안 가려진 것을 쓴다.
+ * 첫 후보는 1차 슬라이스의 위치 그대로, 뒤로 갈수록 가깝고 높아진다. 모두 보기 좋게 고른 가정값
+ * (모나코 방호벽+펜스 높이를 넘겨 내려다보도록 위로 올림).
+ */
+const CAMERA_CANDIDATES: Record<Exclude<CameraView, 'top'>, [number, number, number][]> = {
+  chase: [
+    [-9, 0, 3.2],
+    [-8, 0, 4.5],
+    [-6.5, 0, 6],
+    [-4.5, 0, 8],
+    [-2.5, 0, 11],
+  ],
+  side: [
+    [0, 8, 1.2],
+    [0, 7, 3.5],
+    [0, 5.5, 5.5],
+    [0, 4, 7.5],
+    [0, 2.5, 10],
+  ],
+};
+/** 위에서 보기 높이 (m, 가정값) */
+const TOP_HEIGHT = 60;
+/** 카메라가 보는 점: 차 원점 위 0.5 m (가정값, 차체 가운데 높이쯤) */
+const LOOK_UP = 0.5;
+/** 재생 중 카메라를 목표 위치로 끌어당기는 비율 (프레임당, 가정값: 후보가 바뀔 때 툭 튀지 않게) */
+const FOLLOW = 0.15;
+/** 재생 중 가림 검사를 몇 프레임마다 할지 (가정값: 광선 검사가 프레임당 수 ms 라 줄임. 그 사이엔 앞서 고른 후보를 씀) */
+const OCCLUSION_EVERY = 8;
 
 export interface GapReport {
   /** 바퀴 4개: 타이어 최저점 − 그 아래 도로 높이 (m) */
@@ -39,7 +72,16 @@ export class RaceViewer {
   private ray = new THREE.Raycaster();
   private ro: ResizeObserver;
   private view: CameraView = 'chase';
+  private wheels: { o: THREE.Object3D; r: number }[] = [];
+  private trackObj: THREE.Object3D | null = null;
+  private camOff = new THREE.Vector3();
+  private followCount = 0;
+  private lastCheckedView: CameraView | null = null;
   placement: CarPlacement | null = null;
+  /** 마지막으로 고른 카메라 후보 번호 (검증용) */
+  cameraCandidate = 0;
+  /** 그린 횟수 (검증용: 탭을 숨기면 늘지 않아야 한다) */
+  frames = 0;
 
   constructor(private host: HTMLElement) {
     // 서킷이 수 km 라 가까운 차와 먼 풍경을 함께 그리려고 로그 깊이 버퍼를 쓴다
@@ -76,6 +118,10 @@ export class RaceViewer {
     this.car.traverse((o) => {
       if (o.userData?.role === 'wheel') xs.push(o.position.x);
     });
+    this.car.traverse((o) => {
+      const r = Number(o.userData?.radius_m);
+      if (o.userData?.role === 'wheel' && o.userData?.axis === 'z' && r > 0) this.wheels.push({ o, r });
+    });
     if (xs.length) this.halfWheelbase = (Math.max(...xs) - Math.min(...xs)) / 2;
     this.car.rotation.order = 'YZX'; // 먼저 앞뒤 기울기(로컬 z), 그다음 좌우 방향(y)
     this.scene.add(this.car);
@@ -93,6 +139,7 @@ export class RaceViewer {
       else this.scene.remove(o);
     }
     t.updateMatrixWorld(true);
+    this.trackObj = t;
     this.road = t.getObjectByName('Track_Asphalt') ?? null;
   }
 
@@ -117,22 +164,73 @@ export class RaceViewer {
     return p;
   }
 
-  /** 카메라: 차 뒤 위쪽 / 옆 / 위에서 (거리·높이는 보기 좋게 고른 가정값) */
-  setView(v: CameraView): void {
+  /** 재생: 보간된 한 순간에 차를 놓고 바퀴를 돌린다. follow = 카메라를 부드럽게 따라가게 할지 */
+  showSample(sm: LapSample, follow = false): CarPlacement {
+    const p = placeCarAt(sm.x, sm.y, sm.z, sm.heading, this.halfWheelbase, this.groundAt);
+    if (this.car) {
+      this.car.position.set(p.position.x, p.position.y, p.position.z);
+      this.car.rotation.set(0, p.yaw, p.pitch);
+      for (const w of this.wheels) w.o.rotation.z = wheelAngle(sm.distance, w.r);
+      this.car.updateMatrixWorld(true);
+    }
+    this.placement = p;
+    this.setView(this.view, follow);
+    return p;
+  }
+
+  /** 바퀴 회전에 쓰는 바퀴 수 (role=wheel, axis=z, radius_m 있는 것) */
+  get wheelCount(): number {
+    return this.wheels.length;
+  }
+
+  /** 점 c(보는 점) → 카메라 위치 사이를 트랙 모델이 막는지 */
+  private blocked(c: THREE.Vector3, cam: THREE.Vector3): boolean {
+    if (!this.trackObj) return false;
+    const d = cam.clone().sub(c);
+    const len = d.length();
+    this.ray.set(c, d.divideScalar(len));
+    this.ray.far = len;
+    const hit = this.ray.intersectObject(this.trackObj, true).length > 0;
+    this.ray.far = Infinity;
+    return hit;
+  }
+
+  /**
+   * 카메라: 차 뒤 위쪽 / 옆 / 위에서. 뒤·옆은 CAMERA_CANDIDATES 를 차례로 시험해 가려지지 않은 첫 위치를 쓴다
+   * (모두 가려지면 마지막 = 가장 높은 후보). follow = 재생 중 부드럽게 따라가기
+   */
+  setView(v: CameraView, follow = false): void {
     this.view = v;
     const p = this.placement;
     if (!p) return this.render();
-    const c = new THREE.Vector3(p.position.x, p.position.y, p.position.z);
+    const c = new THREE.Vector3(p.position.x, p.position.y + LOOK_UP, p.position.z);
     const fwd = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
-    const left = new THREE.Vector3(-fwd.z, 0, fwd.x).multiplyScalar(-1);
-    const off =
-      v === 'chase'
-        ? fwd.clone().multiplyScalar(-9).add(new THREE.Vector3(0, 3.2, 0))
-        : v === 'side'
-          ? left.clone().multiplyScalar(8).add(new THREE.Vector3(0, 1.2, 0))
-          : fwd.clone().multiplyScalar(-0.01).add(new THREE.Vector3(0, 60, 0));
-    this.controls.target.copy(c).add(new THREE.Vector3(0, 0.5, 0));
-    this.camera.position.copy(c).add(off);
+    const left = new THREE.Vector3(fwd.z, 0, -fwd.x); // 진행 방향 기준 왼쪽 (위에서 볼 때 반시계 90°)
+    let goal: THREE.Vector3;
+    if (v === 'top') {
+      goal = c.clone().add(fwd.clone().multiplyScalar(-0.01)).add(new THREE.Vector3(0, TOP_HEIGHT, 0));
+      this.cameraCandidate = 0;
+    } else {
+      const list = CAMERA_CANDIDATES[v];
+      const at = (k: number): THREE.Vector3 => {
+        const [f, l, u] = list[k];
+        return c.clone().add(fwd.clone().multiplyScalar(f)).add(left.clone().multiplyScalar(l)).add(new THREE.Vector3(0, u - LOOK_UP, 0));
+      };
+      const check = !follow || v !== this.lastCheckedView || this.followCount++ % OCCLUSION_EVERY === 0;
+      if (check) {
+        let k = 0;
+        while (k < list.length - 1 && this.blocked(c, at(k))) k++;
+        this.cameraCandidate = k;
+        this.lastCheckedView = v;
+      }
+      goal = at(Math.min(this.cameraCandidate, list.length - 1));
+    }
+    // 차에 대한 상대 위치만 부드럽게 바꾼다 (절대 위치를 끌면 빠른 차 뒤로 카메라가 처진다)
+    const goalOff = goal.sub(c);
+    if (follow) this.camOff.lerp(goalOff, FOLLOW);
+    else this.camOff.copy(goalOff);
+    this.controls.target.copy(c);
+    this.camera.position.copy(c).add(this.camOff);
     this.controls.update();
     this.render();
   }
@@ -173,7 +271,8 @@ export class RaceViewer {
     this.render();
   }
 
-  private render(): void {
+  render(): void {
+    this.frames++;
     this.renderer.render(this.scene, this.camera);
   }
 }

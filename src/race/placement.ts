@@ -58,18 +58,21 @@ export interface CarPlacement {
  * halfWheelbase: 차 원점에서 앞·뒤 차축까지 거리 (car.glb 의 Wheel_* 위치에서 읽는다)
  */
 export function placeCar(track: Track, i: number, halfWheelbase: number, ground: GroundFn): CarPlacement {
-  const h = headingAt(track, i);
+  return placeCarAt(track.x[i], track.y[i], track.z?.[i] ?? 0, headingAt(track, i), halfWheelbase, ground);
+}
+
+/** 점 사이(재생 중 보간 위치)에도 쓰는 일반형: 데이터 좌표 (x, y), 물리 고도 zPhys, 진행 방향 h */
+export function placeCarAt(x: number, y: number, zPhys: number, h: number, halfWheelbase: number, ground: GroundFn): CarPlacement {
   const dx = Math.cos(h) * halfWheelbase;
   const dy = Math.sin(h) * halfWheelbase;
-  const zPhys = track.z?.[i] ?? 0;
-  const f = toThree(track.x[i] + dx, track.y[i] + dy);
-  const r = toThree(track.x[i] - dx, track.y[i] - dy);
+  const f = toThree(x + dx, y + dy);
+  const r = toThree(x - dx, y - dy);
   const gf = ground(f.x, f.z);
   const gr = ground(r.x, r.z);
   const fromRoad = gf !== null && gr !== null;
   const groundFront = gf ?? zPhys;
   const groundRear = gr ?? zPhys;
-  const c = toThree(track.x[i], track.y[i], (groundFront + groundRear) / 2);
+  const c = toThree(x, y, (groundFront + groundRear) / 2);
   return {
     position: c,
     yaw: yawForHeading(h),

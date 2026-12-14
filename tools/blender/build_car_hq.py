@@ -756,6 +756,9 @@ def wheel(tag, yc, ht, tw, disc_d):
         return side[-1][1]
     ring = [(r, side_a(r) + 0.002) for r in (0.275, 0.282, 0.29, 0.297)]
     lathe(f"Tyre_Soft_Band_{tag}", ring, c, ["MAT_Tyre_Soft_Red"], segs=56, bevel=0.0)
+    # 금형 파팅 라인: 사이드월 바깥쪽 높이 1.5 mm 의 가는 솟은 선 (숄더 가까이)
+    pl = [(0.329, side_a(0.329) + 0.0003), (0.331, side_a(0.331) + 0.0016), (0.333, side_a(0.333) + 0.0003)]
+    lathe(f"Tyre_Mold_Line_{tag}", pl, c, ["MAT_Tyre_Rubber"], segs=56, bevel=0.0)
     # 림 배럴: 바깥 립에서 안쪽으로 18 cm 깊이, 두께가 있는 닫힌 단면
     a_out = hw * 0.86
     barrel = [(RIM_R + 0.012, a_out + 0.004), (RIM_R - 0.004, a_out + 0.006), (RIM_R - 0.012, a_out - 0.02), (RIM_R - 0.012, a_out - 0.18), (RIM_R - 0.02, -hw * 0.86), (RIM_R + 0.004, -hw * 0.86), (RIM_R + 0.004, a_out - 0.01), (RIM_R + 0.012, a_out + 0.004)]
@@ -967,6 +970,83 @@ def shader_tyre():
     L(bump.outputs["Normal"], b.inputs["Normal"])
 
 
+def shader_tyre_graining():
+    """트레드 그레이닝: 옆(X)으로 촘촘하고 둘레 방향으로 길게 늘어난 노이즈 → 거칠기·범프 (가정값)"""
+    nt, b = MATS["MAT_Tyre_Rubber"].node_tree, MATS["MAT_Tyre_Rubber"].node_tree.nodes["Principled BSDF"]
+    N, L = nt.nodes.new, nt.links.new
+    tc = N("ShaderNodeTexCoord")
+    mp = N("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (260.0, 25.0, 25.0)
+    nz = N("ShaderNodeTexNoise")
+    nz.inputs["Detail"].default_value = 6.0
+    cr = N("ShaderNodeMapRange")
+    cr.inputs["From Min"].default_value = 0.45
+    cr.inputs["From Max"].default_value = 0.65
+    old = b.inputs["Normal"].links[0].from_node  # 기존 범프
+    L(tc.outputs["Object"], mp.inputs["Vector"])
+    L(mp.outputs["Vector"], nz.inputs["Vector"])
+    L(nz.outputs["Fac"], cr.inputs["Value"])
+    bump2 = N("ShaderNodeBump")
+    bump2.inputs["Strength"].default_value = 0.25
+    bump2.inputs["Distance"].default_value = 0.0004
+    L(cr.outputs["Result"], bump2.inputs["Height"])
+    L(old.outputs["Normal"], bump2.inputs["Normal"])
+    L(bump2.outputs["Normal"], b.inputs["Normal"])
+    # 그레인 자국은 약간 더 번들거림 (거칠기 −0.12)
+    mx = N("ShaderNodeMath")
+    mx.operation = "MULTIPLY_ADD"
+    mx.inputs[1].default_value = -0.12
+    src = b.inputs["Roughness"].links[0].from_socket
+    L(cr.outputs["Result"], mx.inputs[0])
+    L(src, mx.inputs[2])
+    L(mx.outputs["Value"], b.inputs["Roughness"])
+
+
+def weathering(name, dust_rgb, amount, heat=None, scale=60.0):
+    """브레이크 분진(갈색 회색 노이즈)을 기본색에 섞고 거칠기를 올림. heat = [(위치, 색)] 이면 열변색 얼룩도 섞음"""
+    m = MATS[name]
+    nt, b = m.node_tree, m.node_tree.nodes["Principled BSDF"]
+    N, L = nt.nodes.new, nt.links.new
+    base = tuple(b.inputs["Base Color"].default_value)
+    tc = N("ShaderNodeTexCoord")
+    nz = N("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = scale
+    nz.inputs["Detail"].default_value = 8.0
+    L(tc.outputs["Object"], nz.inputs["Vector"])
+    fac = N("ShaderNodeMapRange")
+    fac.inputs["From Min"].default_value = 0.4
+    fac.inputs["From Max"].default_value = 0.75
+    fac.inputs["To Max"].default_value = amount
+    L(nz.outputs["Fac"], fac.inputs["Value"])
+    col_in = None
+    if heat:
+        vo = N("ShaderNodeTexVoronoi")
+        vo.inputs["Scale"].default_value = scale * 0.25
+        L(tc.outputs["Object"], vo.inputs["Vector"])
+        cr = N("ShaderNodeValToRGB")
+        cr.color_ramp.elements[0].color = base
+        cr.color_ramp.elements[1].color = base
+        for pos, col in heat:
+            cr.color_ramp.elements.new(pos).color = col
+        L(vo.outputs["Distance"], cr.inputs["Fac"])
+        col_in = cr.outputs["Color"]
+    mix = N("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    if col_in:
+        L(col_in, mix.inputs["A"])
+    else:
+        mix.inputs["A"].default_value = base
+    mix.inputs["B"].default_value = (*dust_rgb, 1)
+    L(fac.outputs["Result"], mix.inputs["Factor"])
+    L(mix.outputs["Result"], b.inputs["Base Color"])
+    rr = N("ShaderNodeMath")
+    rr.operation = "MULTIPLY_ADD"
+    rr.inputs[1].default_value = 0.5
+    rr.inputs[2].default_value = b.inputs["Roughness"].default_value
+    L(fac.outputs["Result"], rr.inputs[0])
+    L(rr.outputs["Value"], b.inputs["Roughness"])
+
+
 def shader_exhaust():
     """끝단으로 갈수록 은색 → 금색 → 보라 → 파랑 (티타늄 열변색). 관은 Y 2.02~2.29"""
     nt, b = clear_nodes(MATS["MAT_Exhaust_Titanium"])
@@ -1027,8 +1107,245 @@ def asphalt_mat():
     L(bump.outputs["Normal"], b.inputs["Normal"])
     if not diff:
         b.inputs["Base Color"].default_value = (0.06, 0.06, 0.065, 1)
-    b.inputs["Roughness"].default_value = 0.85
+    # 골재: 아주 작은 노이즈로 밝은 돌 알갱이 (색·거칠기)
+    ag = N("ShaderNodeTexNoise")
+    ag.inputs["Scale"].default_value = 1500.0
+    ag.inputs["Detail"].default_value = 2.0
+    L(tc.outputs["Object"], ag.inputs["Vector"])
+    agr = N("ShaderNodeMapRange")
+    agr.inputs["From Min"].default_value = 0.6
+    agr.inputs["From Max"].default_value = 0.75
+    L(ag.outputs["Fac"], agr.inputs["Value"])
+    # 레이싱 라인: |x| 가 작은 곳 (차가 다니는 띠, 폭 약 2.4 m) + 진행 방향으로 늘어난 고무 자국 노이즈
+    sx = N("ShaderNodeSeparateXYZ")
+    L(tc.outputs["Object"], sx.inputs["Vector"])
+    ax = N("ShaderNodeMath")
+    ax.operation = "ABSOLUTE"
+    L(sx.outputs["X"], ax.inputs[0])
+    band = N("ShaderNodeMapRange")
+    band.interpolation_type = "SMOOTHSTEP"
+    band.inputs["From Min"].default_value = 1.6
+    band.inputs["From Max"].default_value = 0.4
+    L(ax.outputs["Value"], band.inputs["Value"])
+    smp = N("ShaderNodeMapping")
+    smp.inputs["Scale"].default_value = (6.0, 0.12, 1.0)
+    L(tc.outputs["Object"], smp.inputs["Vector"])
+    sk = N("ShaderNodeTexNoise")
+    sk.inputs["Scale"].default_value = 3.0
+    sk.inputs["Detail"].default_value = 4.0
+    L(smp.outputs["Vector"], sk.inputs["Vector"])
+    skr = N("ShaderNodeMapRange")
+    skr.inputs["From Min"].default_value = 0.35
+    skr.inputs["From Max"].default_value = 0.6
+    L(sk.outputs["Fac"], skr.inputs["Value"])
+    rub = N("ShaderNodeMath")
+    rub.operation = "MULTIPLY"
+    L(band.outputs["Result"], rub.inputs[0])
+    L(skr.outputs["Result"], rub.inputs[1])
+    base_sock = b.inputs["Base Color"].links[0].from_socket if b.inputs["Base Color"].links else None
+    m1 = N("ShaderNodeMix")
+    m1.data_type = "RGBA"
+    if base_sock:
+        L(base_sock, m1.inputs["A"])
+    else:
+        m1.inputs["A"].default_value = (0.06, 0.06, 0.065, 1)
+    m1.inputs["B"].default_value = (0.32, 0.31, 0.29, 1)
+    L(agr.outputs["Result"], m1.inputs["Factor"])
+    m2 = N("ShaderNodeMix")
+    m2.data_type = "RGBA"
+    L(m1.outputs["Result"], m2.inputs["A"])
+    m2.inputs["B"].default_value = (0.012, 0.012, 0.012, 1)
+    rub75 = N("ShaderNodeMath")
+    rub75.operation = "MULTIPLY"
+    rub75.inputs[1].default_value = 0.75
+    L(rub.outputs["Value"], rub75.inputs[0])
+    L(rub75.outputs["Value"], m2.inputs["Factor"])
+    L(m2.outputs["Result"], b.inputs["Base Color"])
+    ro = N("ShaderNodeMapRange")  # 거칠기: 보통 0.85, 고무 자국 0.55, 골재 0.95
+    ro.inputs["To Min"].default_value = 0.85
+    ro.inputs["To Max"].default_value = 0.55
+    L(rub.outputs["Value"], ro.inputs["Value"])
+    ro2 = N("ShaderNodeMath")
+    ro2.operation = "MULTIPLY_ADD"
+    ro2.inputs[1].default_value = 0.1
+    L(agr.outputs["Result"], ro2.inputs[0])
+    L(ro.outputs["Result"], ro2.inputs[2])
+    L(ro2.outputs["Value"], b.inputs["Roughness"])
     MATS["MAT_Asphalt"] = m
+
+
+def circuit_dressing():
+    """방호벽(TecPro + 콘크리트 월 + 캐치 펜스), 광고 보드(가상 브랜드), 원경 관중석 — 양쪽 Mirror"""
+    base_mat("MAT_TecPro_Red", (0.62, 0.03, 0.03), 0.6)
+    base_mat("MAT_TecPro_Blue", (0.03, 0.08, 0.35), 0.6)
+    base_mat("MAT_Concrete", (0.55, 0.55, 0.53), 0.85)
+    base_mat("MAT_Steel", (0.5, 0.5, 0.52), 0.35, 1.0)
+    base_mat("MAT_Board", (0.02, 0.02, 0.025), 0.5)
+    base_mat("MAT_Board_Text", (0.95, 0.95, 0.95), 0.5)
+    base_mat("MAT_Stand", (0.35, 0.36, 0.38), 0.8)
+    # 캐치 펜스: 와이어 격자 알파 (Wave 두 장 대각선 → 얇은 선만 금속, 나머지 투명)
+    fm = bpy.data.materials.new("MAT_Catch_Fence")
+    fm.use_nodes = True
+    nt = fm.node_tree
+    N, L = nt.nodes.new, nt.links.new
+    out = nt.nodes["Material Output"]
+    pb = nt.nodes["Principled BSDF"]
+    pb.inputs["Base Color"].default_value = (0.55, 0.56, 0.58, 1)
+    pb.inputs["Metallic"].default_value = 1.0
+    pb.inputs["Roughness"].default_value = 0.4
+    tc = N("ShaderNodeTexCoord")
+    mx = None
+    for rot in (0.785, -0.785):
+        mp = N("ShaderNodeMapping")
+        mp.inputs["Rotation"].default_value = (rot, 0, 0)
+        L(tc.outputs["Object"], mp.inputs["Vector"])
+        wv = N("ShaderNodeTexWave")
+        wv.bands_direction = "Z"
+        wv.inputs["Scale"].default_value = 4.0  # 약 5 cm 그물눈 (가정값)
+        wv.wave_profile = "SAW"
+        L(mp.outputs["Vector"], wv.inputs["Vector"])
+        th = N("ShaderNodeMath")
+        th.operation = "GREATER_THAN"
+        th.inputs[1].default_value = 0.93
+        L(wv.outputs["Fac"], th.inputs[0])
+        if mx is None:
+            mx = th
+        else:
+            mx2 = N("ShaderNodeMath")
+            mx2.operation = "MAXIMUM"
+            L(mx.outputs["Value"], mx2.inputs[0])
+            L(th.outputs["Value"], mx2.inputs[1])
+            mx = mx2
+    tr = N("ShaderNodeBsdfTransparent")
+    ms = N("ShaderNodeMixShader")
+    L(mx.outputs["Value"], ms.inputs["Fac"])
+    L(tr.outputs["BSDF"], ms.inputs[1])
+    L(pb.outputs["BSDF"], ms.inputs[2])
+    L(ms.outputs["Shader"], out.inputs["Surface"])
+    MATS["MAT_Catch_Fence"] = fm
+    # 관중 (멀리서 보이는 알록달록한 점): Voronoi 무작위 색 × 어둡게
+    cm = bpy.data.materials.new("MAT_Crowd")
+    cm.use_nodes = True
+    nt = cm.node_tree
+    vo = nt.nodes.new("ShaderNodeTexVoronoi")
+    vo.inputs["Scale"].default_value = 9.0
+    hs = nt.nodes.new("ShaderNodeHueSaturation")
+    hs.inputs["Saturation"].default_value = 0.6
+    hs.inputs["Value"].default_value = 0.55
+    nt.links.new(vo.outputs["Color"], hs.inputs["Color"])
+    nt.links.new(hs.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    nt.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
+    MATS["MAT_Crowd"] = cm
+
+    Y0, Y1 = -88, 88
+    ys = list(range(Y0, Y1 + 1, 2))
+    # TecPro 배리어: 둥근 블록 단면 로프트, 2 m 마다 빨강/파랑 교대 (x = 11.0~11.8)
+    tp = [[(11.0, y, 0.0), (10.95, y, 0.45), (11.05, y, 0.9), (11.4, y, 1.0), (11.75, y, 0.9), (11.8, y, 0.0)] for y in ys]
+    loft("Barrier_TecPro", tp, ["MAT_TecPro_Red", "MAT_TecPro_Blue"], closed=False, face_mat=lambda i: i % 2, bevel=0.01)
+    # 콘크리트 월 (x = 11.9~12.2, 높이 1.1)
+    cw = [[(11.9, y, -0.03), (11.9, y, 1.05), (11.95, y, 1.1), (12.2, y, 1.1), (12.2, y, -0.03)] for y in (Y0, 0, Y1)]
+    loft("Barrier_Concrete_Wall", cw, ["MAT_Concrete"], closed=False, bevel=0.01, sub=False)
+    # 캐치 펜스: 기둥 (5 m 간격, 윗부분이 트랙 쪽으로 꺾임) + 그물 면
+    posts = []
+    for y in range(Y0, Y1 + 1, 5):
+        path = [(12.05, y, 1.1), (12.05, y, 3.8), (11.7, y, 4.4)]
+        posts.append((sweep_loops(path, ellipse2d(0.045, 0.045, 8), up=(0, 1, 0)), True, True, 0))
+    merge_lofts("Catch_Fence_Posts", posts, ["MAT_Steel"], bevel=0.0)
+    net = [[(12.04, y, 1.1), (12.04, y, 2.5), (12.04, y, 3.8), (11.72, y, 4.38)] for y in (Y0, 0, Y1)]
+    loft("Catch_Fence_Mesh", net, ["MAT_Catch_Fence"], closed=False, bevel=0.0, sub=False)
+    # 광고 보드: TecPro 앞 낮은 보드 (가상 브랜드 이름, 실제 회사 아님)
+    boards = [[(10.9, y, 0.15), (10.9, y, 0.95), (10.94, y, 0.95), (10.94, y, 0.15)] for y in (Y0, 0, Y1)]
+    loft("Ad_Boards", boards, ["MAT_Board"], closed=False, bevel=0.0, sub=False)
+    names = ["ZEPHRA FUEL", "NOVAKINE", "ORBEX LUBES", "KESTRA TIME", "VOLTIQ"]
+    for side in (1, -1):
+        for k, y in enumerate(range(-80, 81, 16)):
+            cu = bpy.data.curves.new("AdText", "FONT")
+            cu.body = names[(k + (side < 0)) % len(names)]
+            cu.size = 0.5
+            cu.align_x = "CENTER"
+            cu.align_y = "CENTER"
+            cu.extrude = 0.002
+            tmp = bpy.data.objects.new("AdTextTmp", cu)
+            COL["cur"].objects.link(tmp)
+            dg = bpy.context.evaluated_depsgraph_get()
+            me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+            bpy.data.objects.remove(tmp)
+            o = bpy.data.objects.new(f"Ad_Text_{'L' if side > 0 else 'R'}{k}", me)
+            COL["cur"].objects.link(o)
+            me.materials.append(MATS["MAT_Board_Text"])
+            # 글자 면이 트랙(차) 쪽을 보게: 글자 x → 트랙에서 보는 사람의 오른쪽
+            ang = -math.pi / 2 if side > 0 else math.pi / 2
+            o.rotation_euler = (math.pi / 2, 0, ang)
+            o.location = (side * 10.895, y, 0.55)
+    # 원경 관중석: 계단 단면을 앞뒤로 로프트 + 지붕 (x = 28~40)
+    steps = [(28.0, 0.0), (28.0, 1.5)]
+    for k in range(10):
+        steps += [(29.0 + k * 1.0, 1.5 + k * 0.55), (29.0 + k * 1.0 + 0.0001, 2.05 + k * 0.55)]
+    steps += [(40.0, 7.0), (40.0, 0.0)]
+    stand = [[(x, y, z) for x, z in steps] for y in (-70, -20, 30, 80)]
+    loft("Grandstand", stand, ["MAT_Crowd"], closed=False, bevel=0.0, sub=False)
+    roof = [[(27.0, y, 10.5), (34.0, y, 11.2), (41.0, y, 11.6), (41.0, y, 11.9), (27.0, y, 10.8)] for y in (-70, 80)]
+    loft("Grandstand_Roof", roof, ["MAT_Stand"], closed=True, bevel=0.0, sub=False)
+    cols = []
+    for y in range(-70, 81, 15):
+        cols.append((sweep_loops([(40.6, y, 0.0), (40.6, y, 11.6)], ellipse2d(0.25, 0.25, 8), up=(0, 1, 0)), True, True, 0))
+    merge_lofts("Grandstand_Columns", cols, ["MAT_Steel"], bevel=0.0, sub=False)
+
+
+def setup_cinematic():
+    """
+    세 번째 단계 연출:
+      - 바퀴 회전축으로 원점 옮기기 (모션 블러 회전용)
+      - 차 전체를 Car_Rig 에 묶고, 렌더 카메라도 같이 움직여 패닝 샷 (배경만 흐름)
+      - HDRI 회전 + Nishita 와 같은 각도의 태양(림 라이트, 고도 18°)
+    """
+    sc = bpy.context.scene
+    rig = bpy.data.objects.new("Car_Rig", None)
+    sc.collection.objects.link(rig)
+    spin = ("Tyre_", "Rim_Barrel", "Wheel_Spokes", "Wheel_Hub", "CenterLock", "Brake_Disc")
+    for c in bpy.data.collections:
+        if c.name[0] not in "123":
+            continue
+        for o in c.objects:
+            if o.name.startswith(spin) and o.type == "MESH":
+                yc = YF if o.name.endswith(("Front",)) or "_Front" in o.name else YR
+                piv = Vector((0.0, yc, TYRE_R))
+                for v in o.data.vertices:
+                    v.co -= piv
+                o.location = piv
+                o.data.update()
+            o.parent = rig
+    sc.render.fps = 24
+    sc.frame_start, sc.frame_end = 1, 3
+    v = float(os.environ.get("SPEED_KMH", "200")) / 3.6  # 패닝 샷 주행 속도 (가정값)
+    sc["speed_ms"] = v
+    return rig
+
+
+def animate_motion(rig, on):
+    """on 이면 프레임 2 기준으로 앞뒤 1 프레임만큼 차·바퀴가 움직이게 키를 넣는다"""
+    sc = bpy.context.scene
+    v = sc["speed_ms"]
+    dpf = v / sc.render.fps
+    rig.animation_data_clear()
+    for o in rig.children:
+        o.animation_data_clear()
+    if not on:
+        rig.location = (0, 0, 0)
+        return
+    for f, k in ((1, -1), (2, 0), (3, 1)):
+        rig.location = (0, -dpf * k, 0)  # 앞(−Y)으로 주행
+        rig.keyframe_insert("location", frame=f)
+        for o in rig.children:
+            if o.location.length > 0 and o.name.startswith(("Tyre_", "Rim_Barrel", "Wheel_", "CenterLock", "Brake_Disc")):
+                o.rotation_euler = (dpf * k / TYRE_R, 0, 0)
+                o.keyframe_insert("rotation_euler", frame=f)
+    for o in [rig] + list(rig.children):
+        if o.animation_data and o.animation_data.action:
+            for fc in o.animation_data.action.fcurves:
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "LINEAR"
+    sc.frame_set(2)
 
 
 def stage4():
@@ -1037,6 +1354,10 @@ def stage4():
     shader_tyre()
     shader_exhaust()
     shader_misc()
+    shader_tyre_graining()
+    weathering("MAT_Brake_Carbon", (0.16, 0.13, 0.11), 0.45, heat=[(0.15, (0.55, 0.22, 0.05, 1)), (0.3, (0.06, 0.055, 0.05, 1))])
+    weathering("MAT_Caliper", (0.12, 0.10, 0.08), 0.35, heat=[(0.12, (0.35, 0.2, 0.45, 1)), (0.25, (0.75, 0.6, 0.1, 1))])
+    weathering("MAT_Rim_Magnesium", (0.14, 0.12, 0.10), 0.3)
     asphalt_mat()
     base_mat("MAT_Line_White", (0.85, 0.85, 0.85), 0.6)
     base_mat("MAT_Kerb_Red", (0.7, 0.04, 0.03), 0.55)
@@ -1044,15 +1365,16 @@ def stage4():
     base_mat("MAT_Grass", (0.10, 0.20, 0.05), 0.9)
     collection("4_Circuit")
     # 트랙: 가로 단면(가운데 약간 볼록)을 앞뒤로 로프트한 12 m 폭 노면
-    road = [[(x, y, 0.02 * (1 - (x / 6) ** 2) - 0.02) for x in (0, 1.5, 3, 4.5, 6)] for y in range(-40, 41, 4)]
+    road = [[(x, y, 0.02 * (1 - (x / 6) ** 2) - 0.02) for x in (0, 1.5, 3, 4.5, 6)] for y in range(-90, 91, 6)]
     loft("Track_Asphalt", road, ["MAT_Asphalt"], closed=False, bevel=0.0)
-    line = [[(x, y, 0.002 - 0.02 * ((x / 6) ** 2) + 0.0) for x in (5.82, 5.94)] for y in range(-40, 41, 4)]
+    line = [[(x, y, 0.002 - 0.02 * ((x / 6) ** 2) + 0.0) for x in (5.82, 5.94)] for y in range(-90, 91, 6)]
     loft("Track_Limit_Line", line, ["MAT_Line_White"], closed=False, bevel=0.0, sub=False)
     # 연석: 톱니 단면, 1 m 마다 빨강/흰색 교대
-    kerb = [[(6.0, y / 2, -0.02), (6.25, y / 2, 0.025), (6.55, y / 2, 0.03), (6.85, y / 2, -0.01)] for y in range(-80, 81)]
+    kerb = [[(6.0, y / 2, -0.02), (6.25, y / 2, 0.025), (6.55, y / 2, 0.03), (6.85, y / 2, -0.01)] for y in range(-180, 181)]
     loft("Kerb_RedWhite", kerb, ["MAT_Kerb_Red", "MAT_Kerb_White"], closed=False, face_mat=lambda i: (i // 2) % 2, bevel=0.0, sub=False)
-    grass = [[(x, y, -0.03) for x in (6.84, 20, 60)] for y in range(-40, 41, 8)]
+    grass = [[(x, y, -0.03) for x in (6.84, 11.0, 13.0, 60)] for y in range(-90, 91, 10)]
     loft("Grass_Verge", grass, ["MAT_Grass"], closed=False, bevel=0.0, sub=False)
+    circuit_dressing()
     # 하늘: Poly Haven 야외 HDRI (없으면 Nishita, 태양 고도 18도)
     sc = bpy.context.scene
     w = bpy.data.worlds.new("World_Circuit")
@@ -1064,11 +1386,25 @@ def stage4():
     sky.sun_elevation = math.radians(18)
     sky.sun_rotation = math.radians(135)
     hdr = next(iter((PH / "hdri").glob("*.hdr")), None) if PH.exists() else None
+    sun_az = math.radians(float(os.environ.get("SUN_AZ", "150")))  # 차 뒤쪽 비스듬히 → 림 라이트 (가정값)
+    sky.sun_rotation = sun_az
     if hdr and os.environ.get("SKY") != "nishita":
         env = w.node_tree.nodes.new("ShaderNodeTexEnvironment")
         env.image = bpy.data.images.load(str(hdr))
+        tcw = w.node_tree.nodes.new("ShaderNodeTexCoord")
+        mpw = w.node_tree.nodes.new("ShaderNodeMapping")
+        mpw.inputs["Rotation"].default_value = (0, 0, math.radians(float(os.environ.get("HDRI_ROT", "200"))))
+        w.node_tree.links.new(tcw.outputs["Generated"], mpw.inputs["Vector"])
+        w.node_tree.links.new(mpw.outputs["Vector"], env.inputs["Vector"])
         w.node_tree.links.new(env.outputs["Color"], bg.inputs["Color"])
-    else:
+    # 태양 램프: Nishita 와 같은 고도 18°·방위각 → 도장·바이저 가장자리 하이라이트
+    sun = bpy.data.objects.new("Sun_Rim", bpy.data.lights.new("Sun_Rim", "SUN"))
+    sun.data.energy = float(os.environ.get("SUN_POWER", "3.5"))
+    sun.data.angle = math.radians(0.6)
+    d = Vector((math.cos(sun_az) * math.cos(math.radians(18)), math.sin(sun_az) * math.cos(math.radians(18)), math.sin(math.radians(18))))
+    sun.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.scene.collection.objects.link(sun)
+    if not (hdr and os.environ.get("SKY") != "nishita"):
         w.node_tree.links.new(sky.outputs["Color"], bg.inputs["Color"])
         bg.inputs["Strength"].default_value = 0.4
     sc.render.engine = "CYCLES"
@@ -1078,15 +1414,27 @@ def stage4():
 
 
 # ═════════════════════ 렌더 ═════════════════════
-def shot(path, loc, target, lens=50, samples=32, res=(1280, 720), scale=100):
+def shot(path, loc, target, lens=50, samples=32, res=(1280, 720), scale=100, fstop=None, blur=False, rig=None):
+    """fstop 을 주면 피사계 심도 (초점 = target), blur 면 1/250 초 셔터의 모션 블러 + 차와 함께 움직이는 카메라"""
     sc = bpy.context.scene
     cam = bpy.data.objects.get("Render_Camera")
     if cam is None:
         cam = bpy.data.objects.new("Render_Camera", bpy.data.cameras.new("Render_Camera"))
         sc.collection.objects.link(cam)
     cam.data.lens = lens
+    cam.parent = None
     cam.location = loc
     cam.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+    cam.data.dof.use_dof = fstop is not None
+    if fstop:
+        cam.data.dof.aperture_fstop = fstop
+        cam.data.dof.focus_distance = (Vector(target) - Vector(loc)).length
+    if rig is not None:
+        animate_motion(rig, blur)
+        if blur:
+            cam.parent = rig  # 카메라가 차와 같이 움직임 → 배경·바퀴만 흐름
+    sc.render.use_motion_blur = blur
+    sc.render.motion_blur_shutter = sc.render.fps / 250.0  # 1/250 초 (가정값)
     sc.camera = cam
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -1149,8 +1497,10 @@ if __name__ == "__main__":
         if n <= STAGE:
             fn()
     remap_2026()  # 차체를 2026 치수로 (서킷을 만들기 전에)
+    rig = None
     if STAGE >= 4:
         stage4()
+        rig = setup_cinematic()
     mode = os.environ.get("RENDER", "")
     if mode == "check":
         check_world()
@@ -1163,11 +1513,19 @@ if __name__ == "__main__":
     elif mode == "final":
         s = int(os.environ.get("SAMPLES", "96"))
         sc = int(os.environ.get("SCALE", "100"))
-        shot(IMG / "f1hq_front34.jpg", (4.6, -5.2, 1.5), (0, -0.4, 0.4), 42, s, (1600, 900), sc)
-        shot(IMG / "f1hq_rear34.jpg", (-4.2, 5.0, 1.9), (0, 0.5, 0.45), 42, s, (1600, 900), sc)
-        shot(IMG / "f1hq_side.jpg", (8.5, 0.0, 0.7), (0, 0, 0.45), 45, s, (1600, 900), sc)
-        shot(IMG / "f1hq_detail_wheel.jpg", (2.0, -3.0, 0.75), (0.8, -1.8, 0.36), 55, s, (1600, 900), sc)
-        shot(IMG / "f1hq_detail_cockpit.jpg", (0.75, -1.55, 1.12), (0, -0.2, 0.72), 40, s, (1600, 900), sc)
+        R = (1600, 900)
+        only = os.environ.get("ONLY", "")
+        views = [
+            ("f1hq_front34", (4.6, -5.2, 1.5), (0, -0.4, 0.4), 42, 5.6, False),
+            ("f1hq_rear34", (-4.2, 5.0, 1.9), (0, 0.5, 0.45), 42, None, False),
+            ("f1hq_side", (8.5, 0.0, 0.7), (0, 0, 0.45), 45, None, False),
+            ("f1hq_detail_wheel", (2.0, -2.9, 0.75), (0.79, -1.7, 0.36), 55, 2.8, False),
+            ("f1hq_detail_cockpit", (0.75, -1.55, 1.12), (0, -0.2, 0.74), 40, 3.2, False),
+            ("f1hq_tracking", (5.2, -1.2, 0.55), (0, -0.2, 0.45), 35, None, True),  # 주행 패닝 샷
+        ]
+        for name, loc, tgt, lens, fs, bl in views:
+            if not only or name in only.split(","):
+                shot(IMG / f"{name}.jpg", loc, tgt, lens, s, R, sc, fstop=fs, blur=bl, rig=rig)
     summary()
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "f1_hq.blend"))
     sys.stdout.flush()

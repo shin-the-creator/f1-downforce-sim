@@ -7,7 +7,7 @@ import { DEFAULT_MODEL, DEFAULT_SETUP, runSetup } from '../src/physics/model';
 import { parseWingCsv } from '../src/physics/aero';
 import { HeightField, liftAboveRoad } from '../src/race/heightField';
 import { DECAL_BIAS } from '../src/ui/raceViewer';
-import { GUIDE_DEFAULTS, guideDashes, guideKind, guideTilt, pointAtDistance, speedKind } from '../src/race/guide';
+import { GUIDE_DEFAULTS, guideDashes, guideKind, guideTilt, pointAtDistance, brakeKind, maxDecel } from '../src/race/guide';
 
 /** 레이스 3D: 도로 높이 격자, 도로 위 표시 맞추기, 주행 가이드 */
 
@@ -183,11 +183,30 @@ describe('주행 가이드: 멀리서는 서 있다가 다가오면 눕는다', 
   });
 });
 
-describe('주행 가이드 색: 지금 차 속도 대비', () => {
-  it('조각 속도가 많이 낮으면 빨강, 조금 낮으면 노랑, 같거나 높으면 초록', () => {
-    expect(speedKind(50, 80)).toBe('brake');
-    expect(speedKind(77, 80)).toBe('corner');
-    expect(speedKind(80, 80)).toBe('accel');
-    expect(speedKind(90, 80)).toBe('accel');
+describe('주행 가이드 색: 실시간 제동 판단', () => {
+  it('한계 속도 이상이면 초록, 필요 감속도가 작으면 노랑, 크면 빨강', () => {
+    expect(brakeKind(50, 60, 100, 40)).toBe('accel');
+    expect(brakeKind(80, 70, 200, 40)).toBe('corner'); // (6400−4900)/400 = 3.75 m/s²
+    expect(brakeKind(80, 30, 80, 40)).toBe('brake'); // (6400−900)/160 = 34.4 m/s² ≥ 0.75·40
+  });
+  it('차가 빠를수록 빨강이 더 멀리서부터 (같은 코너)', () => {
+    const redFrom = (v: number) => {
+      let far = 0;
+      for (let d = 1; d < 400; d++) if (brakeKind(v, 25, d, 40) === 'brake') far = d;
+      return far;
+    };
+    expect(redFrom(90)).toBeGreaterThan(redFrom(70));
+    expect(redFrom(70)).toBeGreaterThan(redFrom(50));
+  });
+  it('실제 랩 (몬차): 최대 감속도가 양수이고, 직선 끝 제동 전 빨강이 나온다', () => {
+    const root = new URL('../', import.meta.url);
+    const c = CIRCUITS.monza;
+    const wing = parseWingCsv(readFileSync(new URL('data/wing_data.csv', root), 'utf8'));
+    const tr = buildCircuit('monza', readFileSync(new URL(c.csvPath, root), 'utf8'), {}, readFileSync(new URL(c.zPath, root), 'utf8'));
+    const lap = runSetup(tr, DEFAULT_SETUP, wing, DEFAULT_MODEL).lap;
+    expect(maxDecel(lap)).toBeGreaterThan(5);
+    let red = 0;
+    for (let s = 0; s < tr.length; s += 20) red += guideDashes(lap, s).filter((d) => d.kind === 'brake').length;
+    expect(red).toBeGreaterThan(0);
   });
 });

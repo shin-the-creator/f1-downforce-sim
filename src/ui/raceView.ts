@@ -11,6 +11,7 @@
  *    계산이 수 초 걸려 웹 워커(src/race/lineWorker.ts)에서 하고, 끝날 때까지는 고정 근사 레이싱 라인으로 보여 준다.
  *    셋업·분석 화면의 랩타임은 여전히 고정 근사 레이싱 라인 기준이다.
  */
+import { RaceMap } from './raceMap';
 import { getTrack, getWing } from '../app/data';
 import { CIRCUITS, type CircuitId } from '../physics/circuits';
 import type { LapResult } from '../physics/lapsim';
@@ -55,8 +56,12 @@ export function mountRace(root: HTMLElement): void {
         <button class="seg-btn" data-race-line="fixed" title="한 바퀴 곡률 제곱 합을 줄인 고정 선 (셋업·분석 화면과 같은 선)">고정 근사 라인</button>
       </div>
       <p class="muted" id="race-line" style="margin:6px 0 0"></p>
+      <canvas id="race-map" style="display:block;width:100%;height:260px;margin-top:10px;background:#14171d;border-radius:8px" aria-label="서킷 지도"></canvas>
+      <p class="muted" style="margin:4px 0 0;font-size:0.85rem">지도: 흰 선 = 지금 주행선, 차 앞 400 m 를 실시간 색으로 표시 (가이드와 같은 규칙).</p>
       <label class="muted" style="display:block;margin-top:6px"><input type="checkbox" id="race-guide" checked /> 주행 가이드 표시
-        (차 앞 도로의 띠, 지금 주행선을 따라감 · <span style="color:#e5484d">■</span> 제동 <span style="color:#f5b524">■</span> 코너 <span style="color:#34d17a">■</span> 가속·최고 속도 — 랩 계산의 주행 상태)</label>
+        (차 앞 도로의 띠, 지금 주행선을 따라감 · 실시간 색: <span style="color:#34d17a">■</span> 지금 속도로 통과 가능
+        <span style="color:#f5b524">■</span> 감속 준비·리프트 오프 <span style="color:#e5484d">■</span> 지금 제동 필요 —
+        지금 속도에서 그 자리 한계 속도(랩 계산 속도)까지 줄이는 데 필요한 감속도를 이 랩의 최대 감속도와 비교, 빨리 달릴수록 빨강이 더 멀리서부터 나옴. 기준 75 % 는 가정값)</label>
       <p id="race-stat" style="margin:6px 0 0;font-variant-numeric:tabular-nums"></p>
       <p class="muted" id="race-info" style="margin:6px 0 0"></p>
       <div class="note"><span id="race-setup"></span>
@@ -69,6 +74,7 @@ export function mountRace(root: HTMLElement): void {
     </section>
   `;
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
+  const raceMap: { map: RaceMap; lapRef: LapResult | null } = { map: new RaceMap($<HTMLCanvasElement>('race-map')), lapRef: null };
   const playBtn = $<HTMLButtonElement>('race-play');
   const resetBtn = $<HTMLButtonElement>('race-reset');
   const speedSel = $<HTMLSelectElement>('race-speed');
@@ -205,6 +211,11 @@ export function mountRace(root: HTMLElement): void {
     const sm = sampleLap(lap, time);
     time = sm.time;
     viewer.updateGuide(lap, sm.distance);
+    if (raceMap.lapRef !== lap) {
+      raceMap.map.setLap(lap);
+      raceMap.lapRef = lap;
+    }
+    raceMap.map.draw(sm.distance);
     viewer.showSample(sm, followDt);
     const T = lapDuration(lap);
     $('race-stat').textContent =

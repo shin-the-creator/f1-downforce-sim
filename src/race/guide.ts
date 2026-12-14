@@ -2,10 +2,13 @@
  * 주행 가이드: 차 앞쪽 도로에 놓는 짧은 띠 조각들 (화면·3D 없이 테스트 가능한 순수 함수)
  *
  * - 선: 지금 재생 중인 랩 결과의 주행선(lap.track.x/y). 셋업별 최소 시간 라인이면 그 선, 고정 근사 라인이면 그 선.
- * - 색 구분: 지금 차 속도와 그 조각 자리의 랩 결과 속도(lap.v)를 비교한다 (새 물리 계산 없음).
- *     조각 속도가 지금보다 많이 낮음 → 빨강(그 전에 줄여야 함), 조금 낮음 → 노랑, 같거나 높음 → 초록.
- *     차가 감속해 그 속도에 가까워지면 같은 조각이 빨강 → 노랑 → 초록으로 바뀐다. 기준 비율은 가정값.
- *     brake  → 제동 구간,  corner → 코너 (그립 한계 속도로 도는 곳),  accel·top → 가속·최고 속도
+ * - 색 구분 (실시간): 지금 차 속도 v 와 앞쪽 조각 자리의 한계 속도 v_lim (랩 결과 lap.v: 코너 그립 한계·제동을 반영한 최고 속도)을 비교.
+ *     그 자리까지 남은 거리 d 에서 v_lim 으로 줄이는 데 필요한 감속도 a_req = (v² − v_lim²) / (2d) 를
+ *     이 랩에서 실제로 낸 최대 감속도 a_max (lap.v 에서 계산, 새 물리 계산 없음) 와 비교한다.
+ *       v_lim ≥ v                     → 초록 (지금 속도로 통과 가능, 가속)
+ *       a_req < redShare · a_max       → 노랑 (감속 준비·리프트 오프)
+ *       a_req ≥ redShare · a_max       → 빨강 (지금 브레이크를 밟아야 함)
+ *     차가 빠를수록 a_req 가 커져 빨강이 더 멀리서부터, 더 길게 나타난다. redShare 는 가정값.
  * - 조각은 서킷 위 고정 거리(조각+틈 간격의 배수)에서 시작해, 차가 달려도 조각이 도로에 붙어 있는 것처럼 보인다.
  * - 세움 → 눕힘: 멀리 있는 조각은 가까운 끝(경첩)을 도로에 붙인 채 세워 두고(90°), 차가 다가오면 앞으로 넘어져 도로에 눕는다(0°).
  *   경첩은 늘 도로 위라 조각이 뜨지 않는다. 세운 조각은 차에서 보면 정면을 보는 판이다.
@@ -59,13 +62,25 @@ export interface GuideDash {
   points: GuidePoint[];
 }
 
-/** 색 기준 (조각 속도 / 지금 차 속도). 가정값 */
-export const GUIDE_SPEED_RATIO = { red: 0.9, yellow: 0.98 };
+/** 빨강 기준: 필요한 감속도가 이 랩 최대 감속도의 이 비율 이상. 가정값 */
+export const GUIDE_RED_SHARE = 0.75;
+/** 초록 판정 여유 (m/s): 한계 속도가 이만큼 낮아도 초록. 가정값 (속도 보간 오차 흡수) */
+export const GUIDE_GREEN_MARGIN = 0.3;
 
-/** 조각 자리 속도와 지금 차 속도 → 가이드 색 종류 */
-export function speedKind(vDash: number, vCar: number): GuideKind {
-  const r = vDash / Math.max(1e-6, vCar);
-  return r < GUIDE_SPEED_RATIO.red ? 'brake' : r < GUIDE_SPEED_RATIO.yellow ? 'corner' : 'accel';
+/** 이 랩에서 낸 최대 감속도 (m/s², lap.v 의 이웃 점 차이로 계산) */
+export function maxDecel(lap: LapResult): number {
+  let a = 0;
+  const v = lap.v;
+  const ds = lap.track.ds;
+  for (let i = 0; i + 1 < v.length; i++) a = Math.max(a, (v[i] * v[i] - v[i + 1] * v[i + 1]) / (2 * ds));
+  return a;
+}
+
+/** 실시간 색: 지금 속도 vCar, 거리 d 앞의 한계 속도 vLim, 최대 감속도 aMax */
+export function brakeKind(vCar: number, vLim: number, d: number, aMax: number, redShare = GUIDE_RED_SHARE): GuideKind {
+  if (vLim >= vCar - GUIDE_GREEN_MARGIN) return 'accel';
+  const aReq = (vCar * vCar - vLim * vLim) / (2 * Math.max(d, 0.1));
+  return aReq >= redShare * aMax ? 'brake' : 'corner';
 }
 
 /** 거리 s 의 랩 결과 속도 (앞뒤 점 직선 보간, m/s) */
@@ -102,6 +117,7 @@ export function guideDashes(lap: LapResult, carS: number, opt: GuideOptions = GU
   const to = carS + opt.startAhead + opt.range;
   const out: GuideDash[] = [];
   const vCar = speedAt(lap, carS);
+  const aMax = maxDecel(lap);
   for (let a = Math.ceil(from / period) * period; a < to; a += period) {
     const b = Math.min(a + opt.dash, to);
     const tilt = guideTilt(a - carS, opt);
@@ -113,8 +129,8 @@ export function guideDashes(lap: LapResult, carS: number, opt: GuideOptions = GU
       const p = pointAtDistance(lap, a + u * Math.cos(tilt));
       points.push({ x: p.x, y: p.y, heading: p.heading, s: p.s, up: u * Math.sin(tilt) });
     }
-    const mid = pointAtDistance(lap, (a + b) / 2);
-    out.push({ kind: speedKind(speedAt(lap, mid.s), vCar), tilt, points });
+    // 조각 시작(가까운 끝)까지 거리와 그 자리 한계 속도
+    out.push({ kind: brakeKind(vCar, speedAt(lap, a), a - carS, aMax), tilt, points });
   }
   return out;
 }

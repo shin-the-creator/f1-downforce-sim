@@ -26,6 +26,7 @@
   RENDER=check  : 단계 확인용 빠른 렌더 (scratchpad 대신 tools/blender/_out/stage<N>.jpg)
   RENDER=final  : 최종 렌더 docs/images/f1hq_*.jpg
   결과 .blend   : tools/blender/_out/f1_hq.blend
+  EXPORT=web    : 웹용 경량 GLB 를 tools/blender/web/car_hq_web.glb 로 내보냄 (car_web_export.py, STAGE 는 3 으로 둔다)
 """
 
 import math
@@ -1719,6 +1720,13 @@ if __name__ == "__main__":
         if n <= STAGE:
             fn()
     remap_2026()  # 차체를 2026 치수로 (서킷을 만들기 전에)
+    if os.environ.get("EXPORT") == "web":
+        # 웹용 경량 GLB: 1~3 단계 결과만 내보낸다 (렌더·서킷·셰이더 없음). public/models/car.glb 는 건드리지 않음
+        from car_web_export import export_web
+
+        export_web()
+        sys.stdout.flush()
+        os._exit(0)
     rig = None
     if STAGE >= 4:
         stage4()

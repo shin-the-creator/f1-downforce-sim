@@ -212,23 +212,32 @@ def frames(pts):
     return normals, curv
 
 
-def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt_len=1, uv=None, zfun=None):
+def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt_len=1, uv=None, zfun=None, lat_step=None):
     """
     가장자리를 따라가는 띠. inner/outer: 각 점에서 왼쪽 법선 방향 거리 (함수 i → m).
     mask(i) 가 False 인 구간은 만들지 않는다. mat_alt 가 있으면 alt_len 칸마다 재질을 번갈아 쓴다.
     uv = (가로 타일 m, 세로 타일 m) 이면 질감이 길을 따라 반복되게 UV 를 준다.
     zfun(x, y) 를 주면 노면 높이 대신 그 높이(+z)에 놓는다 (지형을 따라가는 런오프·자갈밭).
+    lat_step (m) 를 주면 폭 방향을 그 간격 이하의 칸으로 나눈다.
+      이유: 칸 하나가 트랙 폭 전체(모나코 약 9 m)면, 급한 코너에서 안쪽 변이 바깥쪽 변보다 훨씬 짧은 사각형이 되고
+      앞뒤 단면 높이(zc)가 다른 사각형이 비틀린 채 삼각형 두 개로 나뉘어, 안쪽을 지나는 선에서 경사가 톱니처럼 바뀐다
+      (모나코 미라보 내리막 s≈518 m: 1 m 마다 −15 % → −32 % → −22 %, 차체가 도로를 최대 13.5 cm 뚫음).
+      폭을 잘게 나누면 칸마다 비틀림이 작아진다. 단면이 가로로 평평하다는 기존 가정(높이 = 그 단면의 zc)은 그대로.
     """
     bm = bmesh.new()
     n = len(pts)
-    vin, vout = [], []
+    K = 1
+    if lat_step:
+        K = max(1, math.ceil(max(abs(outer(i) - inner(i)) for i in range(n)) / lat_step))
+    cols = [[] for _ in range(K + 1)]  # cols[0] = 안쪽 가장자리, cols[K] = 바깥쪽
     for i in range(n):
         x, y, zc = pts[i][0], pts[i][1], pts[i][4]
         nx, ny = normals[i]
-        for lst, off in ((vin, inner(i)), (vout, outer(i))):
+        for k in range(K + 1):
+            off = inner(i) + (outer(i) - inner(i)) * k / K
             px, py = x + off * nx, y + off * ny
             pz = (zfun(px, py, i) if zfun else zc) + z
-            lst.append(bm.verts.new((px, py, pz)))
+            cols[k].append(bm.verts.new((px, py, pz)))
     # 길이 방향 누적 거리 (질감 세로 좌표)
     sd = [0.0]
     for i in range(1, n + 1):
@@ -238,15 +247,20 @@ def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt
         j = (i + 1) % n
         if mask and not (mask(i) and mask(j)):
             continue
-        f = bm.faces.new((vin[i], vout[i], vout[j], vin[j]))
-        faces.append((f, i))
-        if mat_alt is not None:
-            f.material_index = (i // alt_len) % 2
+        for k in range(K):
+            f = bm.faces.new((cols[k][i], cols[k + 1][i], cols[k + 1][j], cols[k][j]))
+            faces.append((f, i, k))
+            if mat_alt is not None:
+                f.material_index = (i // alt_len) % 2
     if uv:
         tu, tv = uv
         layer = bm.loops.layers.uv.verify()
-        for f, i in faces:
-            vals = [(inner(i) / tu, sd[i] / tv), (outer(i) / tu, sd[i] / tv), (outer((i + 1) % n) / tu, sd[i + 1] / tv), (inner((i + 1) % n) / tu, sd[i + 1] / tv)]
+        def lat(i, k):
+            return (inner(i) + (outer(i) - inner(i)) * k / K) / tu
+
+        for f, i, k in faces:
+            j = (i + 1) % n
+            vals = [(lat(i, k), sd[i] / tv), (lat(i, k + 1), sd[i] / tv), (lat(j, k + 1), sd[i + 1] / tv), (lat(j, k), sd[i + 1] / tv)]
             for loop, val in zip(f.loops, vals):
                 loop[layer].uv = val
     bm.normal_update()
@@ -460,7 +474,8 @@ def build(track_id: str = "monza"):
     wr = lambda i: -pts[i][2]  # noqa: E731
 
     objs = []
-    objs.append(strip("Track_Asphalt", pts, normals, wr, wl, 0.0, asphalt, uv=(4.0, 4.0)))
+    # 폭 방향 1 m 칸 (가정값: 급한 코너 안쪽 비틀림을 줄일 만큼 잘게, 삼각형 수는 약 10배)
+    objs.append(strip("Track_Asphalt", pts, normals, wr, wl, 0.0, asphalt, uv=(4.0, 4.0), lat_step=1.0))
     line_w = 0.25
     objs.append(strip("Track_Line_L", pts, normals, lambda i: wl(i) - line_w - 0.1, lambda i: wl(i) - 0.1, 0.006, white))
     objs.append(strip("Track_Line_R", pts, normals, lambda i: wr(i) + 0.1, lambda i: wr(i) + line_w + 0.1, 0.006, white))

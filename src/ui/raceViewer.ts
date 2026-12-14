@@ -109,6 +109,8 @@ export class RaceViewer {
   private tracks = new Map<CircuitId, THREE.Object3D>();
   private car: THREE.Object3D | null = null;
   private halfWheelbase = 1.7;
+  /** 왼쪽·오른쪽 바퀴 사이 거리의 절반 (m): 바퀴 노드 z 위치에서 읽는다 */
+  private halfTrack = 0;
   private ray = new THREE.Raycaster();
   private ro: ResizeObserver;
   private view: CameraView = 'chase';
@@ -236,7 +238,12 @@ export class RaceViewer {
       if (o.userData?.role === 'wheel' && o.userData?.axis === 'z' && r > 0) this.wheels.push({ o, r });
     });
     if (xs.length) this.halfWheelbase = (Math.max(...xs) - Math.min(...xs)) / 2;
-    this.car.rotation.order = 'YZX'; // 먼저 앞뒤 기울기(로컬 z), 그다음 좌우 방향(y)
+    const zs: number[] = [];
+    this.car.traverse((o) => {
+      if (o.userData?.role === 'wheel') zs.push(o.position.z);
+    });
+    if (zs.length) this.halfTrack = (Math.max(...zs) - Math.min(...zs)) / 2;
+    this.car.rotation.order = 'YZX'; // 먼저 좌우 기울기(로컬 x, roll), 앞뒤 기울기(로컬 z), 그다음 방향(y)
     this.scene.add(this.car);
   }
 
@@ -362,10 +369,10 @@ export class RaceViewer {
 
   /** 레이싱 라인의 점 i 에 차를 놓는다 (출발점 = 0) */
   placeAt(track: Track, i: number): CarPlacement {
-    const p = placeCar(track, i, this.halfWheelbase, this.groundAt);
+    const p = placeCar(track, i, this.halfWheelbase, this.groundAt, this.halfTrack);
     if (this.car) {
       this.car.position.set(p.position.x, p.position.y, p.position.z);
-      this.car.rotation.set(0, p.yaw, p.pitch);
+      this.car.rotation.set(p.roll, p.yaw, p.pitch);
       this.car.updateMatrixWorld(true);
     }
     this.placement = p;
@@ -375,10 +382,10 @@ export class RaceViewer {
 
   /** 재생: 보간된 한 순간에 차를 놓고 바퀴를 돌린다. followDt = 지난 프레임 뒤 실제 시간 (s). 없으면 카메라를 바로 옮긴다 */
   showSample(sm: LapSample, followDt?: number): CarPlacement {
-    const p = placeCarAt(sm.x, sm.y, sm.z, sm.heading, this.halfWheelbase, this.groundAt);
+    const p = placeCarAt(sm.x, sm.y, sm.z, sm.heading, this.halfWheelbase, this.groundAt, this.halfTrack);
     if (this.car) {
       this.car.position.set(p.position.x, p.position.y, p.position.z);
-      this.car.rotation.set(0, p.yaw, p.pitch);
+      this.car.rotation.set(p.roll, p.yaw, p.pitch);
       for (const w of this.wheels) w.o.rotation.z = wheelAngle(sm.distance, w.r);
       this.car.updateMatrixWorld(true);
     }

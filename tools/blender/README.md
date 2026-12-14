@@ -8,6 +8,9 @@
 | `build_car.py` | (예전 간단한 모델, 현재 `tools/blender/web/car_simple_legacy.glb` 로 보관) 실행하면 `public/models/car.glb` 를 **덮어쓰므로** 앱 모델이 예전 것으로 바뀐다 — 가상 디자인 차 (면 약 3,500개): 운전대, T 카메라, 사이드포드 루버, 배기구, 브레이크 덕트, 바닥 펜스, DRS 작동기, 미러 유리, 타이어 옆면 띠(색 구역 `tyreBand`), 가상 번호 27 |
 | `build_car_hq.py` + `attach_fix.py` + `car_web_export.py` | 고디테일 차 (렌더용 원본이자 **앱 기본 모델의 원본**). 만드는 과정은 아래 「고디테일 차 만드는 과정」. `STAGE=3 EXPORT=web` 로 실행하면 **웹용 경량판** `tools/blender/web/car_hq_web.glb` 를 만든다 (기존 car.glb 와 같은 이름·계층·extras·colorZone, 예산 8 MB·삼각형 25만 개는 가정값). 이 파일을 `public/models/car.glb` 로 복사해 **앱 기본 모델로 사용** (같은 파일인지 `tests/carWeb.test.ts` 가 검사). 되돌릴 때는 `car_simple_legacy.glb` 를 `public/models/car.glb` 로 복사한다 |
 | `build_track.py` | `public/models/monza_track.glb` — 몬차 노면(아스팔트 질감)·고무 자국(레이싱 라인)·흰 선·연석·출발 그리드·신호등 갠트리·런오프·자갈밭·잔디<br>`public/models/monaco_track.glb` — 모나코 노면·연석·방호벽 + 철망·터널·시가지 바닥 |
+
+> 노면 메시(`Track_Asphalt`)는 폭 방향을 1 m 칸(가정값)으로 나눈다. 칸 하나가 트랙 폭 전체면 급한 코너 안쪽에서 사각형이 비틀려 경사가 톱니처럼 바뀌고 차체가 도로를 뚫었다(모나코 s≈518 m). 고도 데이터(`*_z.csv`)는 바꾸지 않았다. 모나코만 다시 만들었고(`build_track.py monaco`), 몬차 GLB 는 이전 생성물 그대로다.
+
 | `build_venue.py` | `public/models/monza_venue.glb`, `monaco_venue.glb` — **OpenStreetMap 실제 데이터**로 만든 건물(창문 외벽 질감)·관중석(좌석 줄, 지붕·기둥·철망)·피트 레인·도로·나무(침엽수·활엽수)·물·부두·벽 |
 | `textures.py` | `tools/blender/_tex/*.png` — 아스팔트·고무·잔디·자갈·콘크리트·외벽·좌석·철망 질감을 코드로 생성 (빌드 때 자동 실행, glb 안에 포함) |
 | `render_venue.py` | `docs/images/venue_*.jpg` — 서킷 + 경기장 + 차 미리보기 |

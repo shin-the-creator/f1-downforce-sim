@@ -45,6 +45,8 @@ export interface CarPlacement {
   yaw: number;
   /** 앞이 들리면 + (rad). 차의 옆 축(로컬 z) 회전 */
   pitch: number;
+  /** 왼쪽이 높으면 + (rad). 차의 앞뒤 축(로컬 x) 회전. halfTrack 을 주지 않으면 0 */
+  roll: number;
   /** 앞·뒤 차축 아래 도로 높이 (m) */
   groundFront: number;
   groundRear: number;
@@ -57,26 +59,44 @@ export interface CarPlacement {
  * (도로는 가로 방향으로 평평하게 만들어져 있어 좌우 기울기는 0: tools/blender/build_track.py 의 strip 이 중심선 고도를 가로로 그대로 씀).
  * halfWheelbase: 차 원점에서 앞·뒤 차축까지 거리 (car.glb 의 Wheel_* 위치에서 읽는다)
  */
-export function placeCar(track: Track, i: number, halfWheelbase: number, ground: GroundFn): CarPlacement {
-  return placeCarAt(track.x[i], track.y[i], track.z?.[i] ?? 0, headingAt(track, i), halfWheelbase, ground);
+export function placeCar(track: Track, i: number, halfWheelbase: number, ground: GroundFn, halfTrack = 0): CarPlacement {
+  return placeCarAt(track.x[i], track.y[i], track.z?.[i] ?? 0, headingAt(track, i), halfWheelbase, ground, halfTrack);
 }
 
-/** 점 사이(재생 중 보간 위치)에도 쓰는 일반형: 데이터 좌표 (x, y), 물리 고도 zPhys, 진행 방향 h */
-export function placeCarAt(x: number, y: number, zPhys: number, h: number, halfWheelbase: number, ground: GroundFn): CarPlacement {
-  const dx = Math.cos(h) * halfWheelbase;
-  const dy = Math.sin(h) * halfWheelbase;
-  const f = toThree(x + dx, y + dy);
-  const r = toThree(x - dx, y - dy);
-  const gf = ground(f.x, f.z);
-  const gr = ground(r.x, r.z);
-  const fromRoad = gf !== null && gr !== null;
-  const groundFront = gf ?? zPhys;
-  const groundRear = gr ?? zPhys;
+/**
+ * 점 사이(재생 중 보간 위치)에도 쓰는 일반형: 데이터 좌표 (x, y), 물리 고도 zPhys, 진행 방향 h.
+ * halfTrack > 0 이면 네 바퀴 아래(앞·뒤 × 왼쪽·오른쪽) 도로 높이로 앞뒤(pitch)와 좌우(roll) 기울기를 정한다.
+ *   이유: 도로 단면은 중심선에 수직인 선 위에서 평평하지만, 급한 코너에서는 그 수직선들이 부채꼴로 모여
+ *   차 진행 방향의 좌우로 보면 높이가 다르다 (모나코 미라보 내리막: 안쪽 바퀴 아래가 수 cm 높음).
+ *   좌우 기울기 없이 놓으면 한쪽 바퀴가 뜨고 반대쪽 바퀴·앞 날개 끝판이 도로에 묻힌다.
+ * 네 높이로 평면을 맞추는 대신 앞·뒤 평균과 왼쪽·오른쪽 평균의 차를 쓴다 (네 점이 한 평면에 없을 때의 근사).
+ */
+export function placeCarAt(x: number, y: number, zPhys: number, h: number, halfWheelbase: number, ground: GroundFn, halfTrack = 0): CarPlacement {
+  const fx = Math.cos(h);
+  const fy = Math.sin(h);
+  // 데이터 좌표의 왼쪽 = 진행 방향을 반시계 90°
+  const lx = -fy;
+  const ly = fx;
+  const at = (a: number, b: number): number | null => {
+    const q = toThree(x + fx * a + lx * b, y + fy * a + ly * b);
+    return ground(q.x, q.z);
+  };
+  const sides = halfTrack > 0 ? [halfTrack, -halfTrack] : [0];
+  const front = sides.map((b) => at(halfWheelbase, b));
+  const rear = sides.map((b) => at(-halfWheelbase, b));
+  const all = [...front, ...rear];
+  const fromRoad = all.every((g) => g !== null);
+  const val = (g: number | null): number => g ?? zPhys;
+  const mean = (a: (number | null)[]): number => a.reduce<number>((s, g) => s + val(g), 0) / a.length;
+  const groundFront = mean(front);
+  const groundRear = mean(rear);
+  const roll = halfTrack > 0 ? Math.atan2(val(front[0]) + val(rear[0]) - val(front[1]) - val(rear[1]), 2 * (2 * halfTrack)) : 0;
   const c = toThree(x, y, (groundFront + groundRear) / 2);
   return {
     position: c,
     yaw: yawForHeading(h),
     pitch: Math.atan2(groundFront - groundRear, 2 * halfWheelbase),
+    roll,
     groundFront,
     groundRear,
     fromRoad,

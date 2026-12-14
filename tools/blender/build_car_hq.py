@@ -385,6 +385,27 @@ def mono_at(y):
     return MONO[-1][1], MONO[-1][2]
 
 
+def mono_params(y):
+    for a, b in zip(MONO, MONO[1:]):
+        if a[0] <= y <= b[0]:
+            f = (y - a[0]) / (b[0] - a[0])
+            return [a[j] + f * (b[j] - a[j]) for j in (1, 2, 3)]
+    return list(MONO[-1][1:4])
+
+
+def mono_zt(y):
+    return mono_params(y)[1]
+
+
+def mono_side(y, z):
+    """y, 높이 z 에서 모노코크 바깥면의 반폭 (mono_section 의 초타원: 위 지수 2.6, 아래 5.0)"""
+    w, zt, zb = mono_params(y)
+    hz, zc = (zt - zb) / 2, (zt + zb) / 2
+    t = min(1.0, abs(z - zc) / hz)
+    e = 2.6 if z >= zc else 5.0
+    return w * max(0.0, 1 - t ** e) ** (1 / e)
+
+
 def stage1():
     collection("1_Chassis_Sidepods_Floor")
     # 1-1 노즈콘 + 모노코크 + 엔진 커버 (반쪽 → Mirror)
@@ -715,11 +736,22 @@ def stage2():
         ux = [(xo, yc, 0.20), (xo, yc, 0.49 if front else 0.46)]
         w_in, _ = mono_at(yc) if front else (0.12, 0)
         xi = w_in + 0.01 if front else 0.18
+
+        def pick(y, z):
+            # 안쪽 부착점은 차체(모노코크·뒤쪽 꼬리) 옆면 위에 둔다. 예전에는 고정 폭·고정 높이를 써서
+            # 앞 위 위시본(0.48 m)·푸시로드(0.58 m)가 노즈 윗면보다 높고, 뒤 링크는 차체에서 8~15 cm 떠 있었다
+            # 차체는 remap_2026 에서 x 0.95배, y 는 g() 로 옮겨지므로 그 역변환 위치의 단면을 쓴다
+            yo = y - 0.1 if y <= -0.9 else (y + 0.1 if y >= 0.9 else y / 0.9)
+            _, zt, zb = mono_params(yo)
+            z = min(max(z, zb + 0.03), zt - 0.02)
+            return (0.95 * mono_side(yo, z) - 0.02, y, z)  # 링크 끝 단면 폭(6 cm)이 곡면에 다 묻히게 2 cm 안으로
+
         for (ox, oy, oz), zi in zip(ux, ((0.24, 0.48) if front else (0.20, 0.44))):
             for dy in (-0.22, 0.26):
-                groups.append(sweep_loops([(xi, yc + dy, zi), (ox, oy, oz)], foil, up=(0, 0, 1)))
-        groups.append(sweep_loops([(xo - 0.01, yc + 0.02, 0.22), (xi + 0.02, yc + 0.08, 0.58 if front else 0.40)], foil))  # 푸시로드
-        groups.append(sweep_loops([(xi, yc + (0.12 if front else -0.14), 0.33), (xo, yc + (0.12 if front else -0.14), 0.32)], foil))  # 토/스티어링 링크
+                groups.append(sweep_loops([pick(yc + dy, zi), (ox, oy, oz)], foil, up=(0, 0, 1)))
+        pr = pick(yc + 0.08, 0.58 if front else 0.40)
+        groups.append(sweep_loops([(xo - 0.01, yc + 0.02, 0.22), (pr[0] + (0 if front else 0.02), pr[1], pr[2])], foil))  # 푸시로드
+        groups.append(sweep_loops([pick(yc + (0.12 if front else -0.14), 0.33), (xo, yc + (0.12 if front else -0.14), 0.32)], foil))  # 토/스티어링 링크
     merge_lofts("Suspension_Links", [(g, True, True, 0) for g in groups], ["MAT_Carbon_F1"], bevel=0.0)
     ups = []
     for yc, ht, tw in ((YF, HT_F, TW_F), (YR, HT_R, TW_R)):

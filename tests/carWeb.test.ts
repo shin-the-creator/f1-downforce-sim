@@ -116,35 +116,69 @@ describe.runIf(existsSync(NEW_FILE))('웹용 고디테일 차 (car_hq_web.glb) �
     expect(car.getObjectByName('Wheel_FL')!.getWorldPosition(new THREE.Vector3()).y).toBeCloseTo(w0, 9);
   });
 
-  /** 플랩을 20° 돌렸을 때 플랩과 엔드플레이트의 경계 상자 */
-  async function at20() {
-    const car = await loadGlb(NEW);
-    const bb = (n: string) => new THREE.Box3().setFromObject(car.getObjectByName(n)!);
-    const out: { flap: string; f: THREE.Box3; e: THREE.Box3 }[] = [];
-    for (const [pivot, flap, plate] of [
-      ['RearWing_Flap_Pivot', 'RearWing_Flap', 'RearWing_Endplate_L'],
-      ['FrontWing_Flap_Pivot', 'FrontWing_Flap2', 'FrontWing_Endplate_L'],
-    ]) {
-      const p = car.getObjectByName(pivot)!;
-      p.rotation.z = -THREE.MathUtils.degToRad(20);
+  // 최소·기준·최대 셋업 각도 (setupRanges.ts 윙 범위 0~20°, 기준 DEFAULT_SETUP 8°)
+  // 허용오차 1 cm 는 tests/models.test.ts (기존 car.glb) 와 같은 값 (프로젝트용 가정값)
+  const TOL = 0.01;
+  for (const deg of [0, DEFAULT_SETUP.frontWingDeg, 20]) {
+    it(`플랩 ${deg}°: 플랩이 엔드플레이트 높이·앞뒤 범위 안 (프런트 Flap1·Flap2, 리어)`, async () => {
+      const car = await loadGlb(NEW);
+      applySetupPose(findPoseTargets(car), { ...DEFAULT_SETUP, frontWingDeg: deg, rearWingDeg: deg });
       car.updateWorldMatrix(true, true);
-      out.push({ flap, f: bb(flap), e: bb(plate) });
-      p.rotation.z = 0;
-    }
-    return out;
+      // precise = true: 회전한 메시의 실제 꼭짓점으로 경계 상자를 잰다 (기본값은 회전 전 상자의 모서리를 돌려 높이를 과대평가)
+      const bb = (n: string) => new THREE.Box3().setFromObject(car.getObjectByName(n)!, true);
+      const over: string[] = [];
+      for (const [flap, plate] of [
+        ['FrontWing_Flap1', 'FrontWing_Endplate_L'],
+        ['FrontWing_Flap2', 'FrontWing_Endplate_L'],
+        ['FrontWing_Flap2', 'FrontWing_Endplate_R'],
+        ['RearWing_Flap', 'RearWing_Endplate_L'],
+        ['RearWing_Flap', 'RearWing_Endplate_R'],
+      ]) {
+        const f = bb(flap);
+        const e = bb(plate);
+        over.push(`${flap}: 위끝 ${f.max.y.toFixed(3)} / 윗변 ${e.max.y.toFixed(3)} m`);
+        expect(f.max.y, `${flap} 위끝 ≤ ${plate} 윗변`).toBeLessThanOrEqual(e.max.y + TOL);
+        expect(f.min.y, `${flap} 아래끝 ≥ ${plate} 아랫변`).toBeGreaterThanOrEqual(e.min.y - TOL);
+        expect(f.min.x >= e.min.x - TOL && f.max.x <= e.max.x + TOL, `${flap} 앞뒤`).toBe(true);
+      }
+      console.log(`[플랩 ${deg}°] ${over.join(' · ')}`);
+    });
+
+    it(`플랩 ${deg}°: 옆에서 보면 플랩 끝이 엔드플레이트에 가려진다 (광선 검사, 양쪽)`, async () => {
+      // 엔드플레이트 안쪽 면보다 바깥에 있는 플랩 끝 꼭짓점마다, 차 바깥에서 안쪽으로 쏜 광선이
+      // 그 꼭짓점보다 바깥에서 엔드플레이트에 먼저 닿아야 한다 (뚫고 나오거나 엔드플레이트 밖에 걸치면 실패).
+      // 0.5 mm 는 부동소수점 여유 (가정값)
+      const car = await loadGlb(NEW);
+      applySetupPose(findPoseTargets(car), { ...DEFAULT_SETUP, frontWingDeg: deg, rearWingDeg: deg });
+      car.updateWorldMatrix(true, true);
+      const rc = new THREE.Raycaster();
+      const v = new THREE.Vector3();
+      for (const [flap, base] of [
+        ['FrontWing_Flap1', 'FrontWing_Endplate'],
+        ['FrontWing_Flap2', 'FrontWing_Endplate'],
+        ['RearWing_Flap', 'RearWing_Endplate'],
+      ]) {
+        const f = car.getObjectByName(flap) as THREE.Mesh;
+        for (const [sideName, s] of [['L', -1], ['R', 1]] as const) {
+          // Three.js 에서 왼쪽(_L) = −Z
+          const e = car.getObjectByName(`${base}_${sideName}`) as THREE.Mesh;
+          const eb = new THREE.Box3().setFromObject(e, true);
+          const zInner = s < 0 ? eb.max.z : eb.min.z;
+          const pos = f.geometry.attributes.position;
+          let tips = 0;
+          let exposed = 0;
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(f.matrixWorld);
+            if (s * (v.z - zInner) < -0.002) continue; // 안쪽 면에 닿지 않는 꼭짓점은 제외
+            tips++;
+            rc.set(new THREE.Vector3(v.x, v.y, s * 3), new THREE.Vector3(0, 0, -s));
+            const covered = rc.intersectObject(e, false).some((h) => s * (h.point.z - v.z) >= -0.0005);
+            if (!covered) exposed++;
+          }
+          expect(tips, `${flap} ${sideName} 끝 꼭짓점`).toBeGreaterThan(0);
+          expect(exposed, `${flap} ${sideName}: 끝 ${tips}개 중 노출`).toBe(0);
+        }
+      }
+    });
   }
-
-  it('최대 각도(20°)에서도 플랩이 엔드플레이트 앞뒤 범위 안에 있다', async () => {
-    for (const { flap, f, e } of await at20()) {
-      expect(f.min.x >= e.min.x - 0.01 && f.max.x <= e.max.x + 0.01, `${flap} 앞뒤`).toBe(true);
-    }
-  });
-
-  // 알려진 문제 (다음 단계에서 해결): HQ 윙은 요소가 길고 엔드플레이트가 낮아, 슬라이더 20° 에서 플랩 위끝이
-  // 엔드플레이트 위로 나온다 (리어 약 3 cm, 프런트 Flap2 약 11 cm). 기준을 느슨하게 바꾸지 않고 건너뛴 채 보고한다.
-  it.skip('[알려진 문제] 최대 각도(20°)에서 플랩 높이가 엔드플레이트 안', async () => {
-    for (const { flap, f, e } of await at20()) {
-      expect(f.min.y >= e.min.y - 0.01 && f.max.y <= e.max.y + 0.01, `${flap} 높이`).toBe(true);
-    }
-  });
 });

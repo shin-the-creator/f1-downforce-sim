@@ -262,6 +262,99 @@ def find_diffuser_start(floor, rise=0.06):
     return start
 
 
+# 플랩 자세·엔드플레이트 (가정값)
+#   HQ_FLAP_DEG : HQ 렌더 모델의 플랩 모양 = 기준 셋업(DEFAULT_SETUP, 프런트·리어 8°) 자세로 본다.
+#                 웹 모델의 회전 0° 는 그보다 8° 내린 자세 → 슬라이더 값은 기존처럼 1:1 (rotation = sign × 각도).
+#   MAX_DEG     : 셋업 슬라이더 최대 각도 (setupRanges.ts 의 윙 범위 0~20°)
+#   EP_MARGIN   : 플랩이 지나는 영역과 엔드플레이트 윗변·가장자리 사이 여유 5 mm
+HQ_FLAP_DEG = 8.0
+MAX_DEG = 20.0
+EP_MARGIN = 0.005
+
+
+def rot_about_pivot(deg, pivot):
+    """셋업 각도 deg 만큼 플랩을 돌리는 변환 (Blender 좌표). glTF 에서 Three.js rotation.z = −각도 와 같은 방향:
+    Three.js Z = Blender −Y 이므로 Blender +Y 축으로 +각도 회전 (앞전 아래·뒤끝 위)"""
+    return Matrix.Translation(pivot) @ Matrix.Rotation(math.radians(deg), 4, "Y") @ Matrix.Translation(-pivot)
+
+
+def sweep_pts(pts, pivot):
+    """0~MAX_DEG (1° 간격) 회전한 점들"""
+    out = []
+    for k in range(0, int(MAX_DEG) + 1):
+        m = rot_about_pivot(float(k), pivot)
+        out += [m @ p for p in pts]
+    return out
+
+
+def fit_flaps(flaps, pivot, endplates):
+    """웹 모델에서 셋업 0~20° 동안 플랩이 엔드플레이트 밖으로 보이지 않게 맞춘다 (HQ 렌더 모델은 그대로).
+    1) 플랩 형상을 −HQ_FLAP_DEG 돌려 0° 자세로 만든다 (→ 8° = HQ 렌더 모양).
+    2) 윗변 올리기: 플랩 전체가 0~MAX_DEG 동안 닿는 가장 높은 Z + EP_MARGIN 까지
+       엔드플레이트 위쪽 2 cm 안의 꼭짓점을 올린다 (모자랄 때만).
+    3) 뒤·앞 가장자리 늘리기: 플랩 끝(옆 10 mm 안)이 지나는 X 범위가 엔드플레이트 윗부분보다 넓으면
+       그 높이 띠의 가장자리 꼭짓점을 X 방향으로 늘린다 (리어: 엔드플레이트 뒤 위쪽 홈 위로 플랩이 약 10 cm 나와 있음).
+    4) 플랩 끝 다듬기: HQ 엔드플레이트는 약 4 mm 두께의 휜 판이라 플랩 끝이 판을 1~6 mm 뚫고 나온다.
+       각 끝 꼭짓점을 0~MAX_DEG 동안 지나는 위치에서 판 안쪽 면까지의 거리(광선)로 재서, 안쪽 면 − 1 mm 로 줄인다."""
+    from mathutils.bvhtree import BVHTree
+
+    m0 = rot_about_pivot(-HQ_FLAP_DEG, pivot)
+    for o in flaps:
+        o.data.transform(m0)
+        o.data.update()
+    allp = sweep_pts([v.co.copy() for o in flaps for v in o.data.vertices], pivot)
+    z_top = max(p.z for p in allp) + EP_MARGIN
+    for e in endplates:
+        side = 1 if sum(v.co.y for v in e.data.vertices) > 0 else -1
+        vs = e.data.vertices
+        y_in = min(abs(v.co.y) for v in vs)
+        zt0 = max(v.co.z for v in vs)
+        # 2) 윗변
+        if z_top > zt0:
+            for v in vs:
+                if v.co.z > zt0 - 0.02:
+                    v.co.z += z_top - zt0
+        zt = max(v.co.z for v in vs)
+        # 3) 가장자리: 플랩 끝이 지나는 영역의 X 범위
+        tips = sweep_pts([v.co.copy() for o in flaps for v in o.data.vertices if side * v.co.y > y_in - 0.01], pivot)
+        tz0 = min(p.z for p in tips)
+        tx0, tx1 = min(p.x for p in tips) - EP_MARGIN, max(p.x for p in tips) + EP_MARGIN
+        band = [v for v in vs if v.co.z >= tz0 - 0.01]
+        bx0, bx1 = min(v.co.x for v in band), max(v.co.x for v in band)
+        moved = 0
+        for v in band:
+            if tx0 < bx0 and v.co.x < bx0 + 0.03:
+                v.co.x -= bx0 - tx0
+                moved += 1
+            if tx1 > bx1 and v.co.x > bx1 - 0.03:
+                v.co.x += tx1 - bx1
+                moved += 1
+        e.data.update()
+        print(f"[웹용] {e.name}: 윗변 {zt0:.3f} → {zt:.3f} m, 윗부분 X {bx0:.3f}~{bx1:.3f} → {min(bx0, tx0):.3f}~{max(bx1, tx1):.3f} m (꼭짓점 {moved}개 이동)")
+        # 4) 플랩 끝 다듬기
+        bvh = BVHTree.FromObject(e, bpy.context.evaluated_depsgraph_get())
+        trimmed, worst = 0, 0.0
+        for o in flaps:
+            for v in o.data.vertices:
+                if side * v.co.y <= y_in - 0.01:
+                    continue
+                limit = None
+                for p in sweep_pts([v.co.copy()], pivot):
+                    hit = bvh.ray_cast(Vector((p.x, 0.0, p.z)), Vector((0, side, 0)))
+                    if hit[0] is not None:
+                        d = abs(hit[0].y)
+                        limit = d if limit is None else min(limit, d)
+                if limit is None:
+                    limit = y_in
+                limit -= 0.001
+                if side * v.co.y > limit:
+                    worst = max(worst, side * v.co.y - limit)
+                    v.co.y = side * limit
+                    trimmed += 1
+            o.data.update()
+        print(f"[웹용]   플랩 끝 {trimmed}개 꼭짓점을 안쪽 면 − 1 mm 로 줄임 (최대 {worst * 1000:.1f} mm)")
+
+
 # ───────────────────────── 내보내기 ─────────────────────────
 def export_web():
     scene_objs = [o for o in bpy.data.objects if o.type == "MESH"]
@@ -362,11 +455,16 @@ def export_web():
         return v.co.copy()
 
     fl1 = bpy.data.objects["FrontWing_Flap1"]
-    le = leading_edge(fl1)
-    fw = empty("FrontWing_Flap_Pivot", (le.x, 0, le.z - REF_RIDE_HEIGHT), ch, {"role": "frontWing", **ROT, "note": "플랩 앞전이 회전축"})
+    le_f = leading_edge(fl1)
+    fw = empty("FrontWing_Flap_Pivot", (le_f.x, 0, le_f.z - REF_RIDE_HEIGHT), ch, {"role": "frontWing", **ROT, "note": "플랩 앞전이 회전축"})
     rf = bpy.data.objects["RearWing_Flap"]
-    le = leading_edge(rf)
-    rw = empty("RearWing_Flap_Pivot", (le.x, 0, le.z - REF_RIDE_HEIGHT), ch, {"role": "rearWing", **ROT, "note": "플랩 앞전이 회전축"})
+    le_r = leading_edge(rf)
+    rw = empty("RearWing_Flap_Pivot", (le_r.x, 0, le_r.z - REF_RIDE_HEIGHT), ch, {"role": "rearWing", **ROT, "note": "플랩 앞전이 회전축"})
+    # 플랩 0° 자세와 엔드플레이트 높이 (최대 셋업 각도에서 플랩이 엔드플레이트 위로 튀어나오지 않게)
+    flaps_f = [o for o in final if o.name.startswith(("FrontWing_Flap1", "FrontWing_Flap2"))]
+    flaps_r = [o for o in final if o.name.startswith("RearWing_Flap")]
+    fit_flaps(flaps_f, le_f, [o for o in final if o.name.startswith("FrontWing_Endplate_")])
+    fit_flaps(flaps_r, le_r, [o for o in final if o.name.startswith("RearWing_Endplate_")])
     df = empty("Diffuser_Pivot", (x_diff, 0, zr - REF_RIDE_HEIGHT), ch, {"role": "diffuser", **ROT, "note": "+ = 뒤끝이 위로 (확장각)"})
     # 힘 부착점: 기존 car.glb 와 같은 위치·값 (build_car.py 와 동일)
     empty("Anchor_Floor", (-0.6, 0, 0.0), ch, {"role": "anchor", "part": "floor"})

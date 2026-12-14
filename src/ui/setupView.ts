@@ -4,12 +4,16 @@
  *  - 3D 차(car.glb)의 윙 플랩·디퓨저 각도와 차체 높이를 같은 값으로 움직인다.
  * 기준 셋업 = DEFAULT_SETUP (가정값). 델타 = 지금 셋업 − 기준 셋업.
  */
+import { CategoryScale, Chart, Filler, Legend, LinearScale, LineController, LineElement, PointElement, Tooltip } from 'chart.js';
+import { speedDelta } from '../analysis/speedDelta';
 import { getTrack, getWing } from '../app/data';
 import { PRESETS } from '../app/presets';
 import type { AeroSetup } from '../physics/aero';
 import { CIRCUITS, type CircuitId } from '../physics/circuits';
 import { DEFAULT_MODEL, DEFAULT_SETUP, runSetup, type SetupResult } from '../physics/model';
 import { clampSetup, SETUP_SLIDERS } from '../physics/setupRanges';
+
+Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Legend, Tooltip, Filler);
 
 const kmh = (v: number) => v * 3.6;
 const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`;
@@ -51,6 +55,10 @@ export function mountSetup(root: HTMLElement): void {
       </div>
     </section>
     <section class="grid g-cards" id="su-stats"></section>
+    <section class="card">
+      <h2>기준 셋업 대비 속도 차이 <span class="sub">현재 셋업 − 기준 셋업 · 0 위(초록) = 더 빠름, 0 아래(빨강) = 더 느림</span></h2>
+      <div class="chart-wrap"><canvas id="su-delta"></canvas></div>
+    </section>
     <div class="note">기준 셋업 = 프런트 ${DEFAULT_SETUP.frontWingDeg}° · 리어 ${DEFAULT_SETUP.rearWingDeg}° · 디퓨저 ${DEFAULT_SETUP.diffuserDeg}° · 차고 ${DEFAULT_SETUP.rideHeightMm} mm (가정값).
       공기력·타이어 값 대부분이 가정값이라 <b>절대 랩타임은 실제 F1 과 다릅니다.</b> 의미 있는 것은 셋업을 바꿀 때의 <b>경향</b>입니다.</div>
   `;
@@ -69,6 +77,45 @@ export function mountSetup(root: HTMLElement): void {
     .catch((e) => {
       $('su-viewer-msg').textContent = `3D 모델을 불러오지 못했습니다: ${(e as Error).message}`;
     });
+
+  // 화면은 한 번만 만들어지므로 차트도 한 번만 만들고, 이후에는 데이터만 바꾼다
+  const deltaChart = new Chart<'line', { x: number; y: number }[]>($<HTMLCanvasElement>('su-delta'), {
+    type: 'line',
+    data: {
+      datasets: [
+        {
+          label: '현재 셋업 − 기준 셋업 (km/h)',
+          data: [],
+          borderColor: '#d8dce3',
+          fill: { target: 'origin', above: 'rgba(46,204,113,0.35)', below: 'rgba(231,76,60,0.35)' },
+        },
+      ],
+    },
+    options: {
+      animation: false,
+      maintainAspectRatio: false,
+      parsing: false,
+      normalized: true,
+      interaction: { mode: 'index', intersect: false },
+      elements: { point: { radius: 0 }, line: { borderWidth: 1.4 } },
+      scales: {
+        x: { type: 'linear', title: { display: true, text: '거리 (km)' } },
+        y: {
+          title: { display: true, text: '속도 차이 (km/h)' },
+          grid: { color: (c) => (c.tick?.value === 0 ? '#9aa1ad' : '#2a2f3a'), lineWidth: (c) => (c.tick?.value === 0 ? 1.5 : 1) },
+        },
+      },
+      plugins: {
+        legend: { labels: { boxWidth: 14, boxHeight: 2 } },
+        tooltip: {
+          callbacks: {
+            title: (it) => `${(it[0].parsed.x as number).toFixed(2)} km`,
+            label: (c) => `기준 대비 ${sgn(c.parsed.y as number, 1)} km/h`,
+          },
+        },
+      },
+    },
+  });
 
   function syncSliders(): void {
     for (const d of SETUP_SLIDERS) {
@@ -98,6 +145,16 @@ export function mountSetup(root: HTMLElement): void {
       stat('다운포스 / 항력 (L/D)', r.aero.liftToDrag.toFixed(2), `C<sub>L</sub>·S ${r.aero.cls.toFixed(2)} · C<sub>D</sub>·S ${r.aero.cds.toFixed(2)} m²`),
       stat('공력 밸런스 (앞쪽)', `${(r.aero.balance * 100).toFixed(1)} <small>%</small>`, `유효 마찰계수 μ ${r.mu.toFixed(3)}`),
     ].join('');
+
+    const trk = r.lap.track;
+    const pts = speedDelta(trk.s, r.lap.v, base.lap.track.s, base.lap.v);
+    deltaChart.data.datasets[0].data = pts.map((p) => ({ x: p.s / 1000, y: kmh(p.dv) }));
+    // 차이가 거의 없을 때도 0 기준선이 가운데 보이도록 세로축을 대칭으로
+    const m = Math.max(1, ...pts.map((p) => Math.abs(kmh(p.dv))));
+    deltaChart.options.scales!.y!.min = -Math.ceil(m);
+    deltaChart.options.scales!.y!.max = Math.ceil(m);
+    deltaChart.options.scales!.x!.max = trk.length / 1000;
+    deltaChart.update('none');
   }
 
   // 슬라이더를 빠르게 움직여도 한 프레임에 한 번만 계산

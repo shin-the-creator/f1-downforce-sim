@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as THREE from 'three';
 import { loadGlb } from './glb';
 import { applySetupPose, findPoseTargets } from '../src/app/carPose';
@@ -7,10 +7,12 @@ import { DEFAULT_SETUP } from '../src/physics/model';
 
 /**
  * 고디테일 차의 웹용 경량판 (tools/blender/web/car_hq_web.glb, build_car_hq.py EXPORT=web) 호환성 검사.
- * 웹 앱은 아직 public/models/car.glb 를 쓴다. 이 테스트는 새 파일이 그대로 바꿔 끼울 수 있는지
- * (이름·계층·extras·colorZone·움직임 규칙이 기존 모델과 같은지) 확인한다.
+ * 앱 기본 모델 public/models/car.glb 는 이 파일의 복사본이다. 예전 간단한 모델(car_simple_legacy.glb)과
+ * 이름·계층·extras·colorZone·움직임 규칙이 같은지 확인한다.
  */
-const OLD = '../public/models/car.glb';
+// 비교 기준: 예전 간단한 모델 (앱 기본 모델을 고디테일로 바꾸면서 여기에 보관)
+const OLD = '../tools/blender/web/car_simple_legacy.glb';
+const APP = '../public/models/car.glb';
 const NEW = '../tools/blender/web/car_hq_web.glb';
 const NEW_FILE = new URL(NEW, import.meta.url);
 
@@ -38,6 +40,10 @@ function triangles(root: THREE.Object3D) {
 }
 
 describe.runIf(existsSync(NEW_FILE))('웹용 고디테일 차 (car_hq_web.glb) — 기존 car.glb 와 호환', () => {
+  it('앱 기본 모델(public/models/car.glb)이 이 웹용 고디테일 모델과 같은 파일이다', () => {
+    expect(readFileSync(new URL(APP, import.meta.url)).equals(readFileSync(NEW_FILE))).toBe(true);
+  });
+
   it('예산 (가정값): 8 MB 이하, 삼각형 250,000 개 이하', async () => {
     expect(statSync(NEW_FILE).size).toBeLessThan(BUDGET_BYTES);
     expect(triangles(await loadGlb(NEW))).toBeLessThan(BUDGET_TRIS);

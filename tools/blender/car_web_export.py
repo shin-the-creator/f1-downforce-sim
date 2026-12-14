@@ -404,6 +404,20 @@ def export_web():
                     p.name = f"{wn}_{tag}{p.name[-1]}"
                     pieces.append(p)
 
+    # 3b) 리어 윙 스완넥 기둥: HQ 형상은 기둥 아래끝(0.419 m)이 충돌 구조물 윗면(0.390 m)에서 약 3 cm 떠 있다.
+    #     기둥 아래쪽 1 cm 안의 꼭짓점을 충돌 구조물 윗면 − 2 mm 까지 내려 붙인다 (2 mm 겹침은 가정값)
+    pyl, crash = byname.get("RW_SwanNeck_Pylon"), byname.get("Crash_Structure")
+    if pyl and crash:
+        px = [v.co.x for v in pyl.data.vertices]
+        zc = max(v.co.z for v in crash.data.vertices if min(px) - 0.02 <= v.co.x <= max(px) + 0.02)
+        zb = min(v.co.z for v in pyl.data.vertices)
+        if zb > zc - 0.002:
+            for v in pyl.data.vertices:
+                if v.co.z < zb + 0.01:
+                    v.co.z = zc - 0.002
+            pyl.data.update()
+        print(f"[웹용] 스완넥 기둥 아래끝 {zb:.3f} → {min(zb, zc - 0.002):.3f} m (충돌 구조물 윗면 {zc:.3f} m)")
+
     # 4) 디퓨저: 바닥 뒤쪽을 떼어 회전 부품으로
     floor = byname.pop("Venturi_Floor")
     x_diff = find_diffuser_start(floor)

@@ -1,6 +1,7 @@
 /**
  * 셋업 화면의 3D 차 보기 (Three.js)
- *  - public/models/car.glb (tools/blender/build_car.py) 를 그대로 불러온다. 이름·계층·colorZone 은 바꾸지 않음
+ *  - public/models/car.glb 를 그대로 불러온다 (고디테일 차의 웹용 경량판: tools/blender/build_car_hq.py EXPORT=web).
+ *    이름·계층·colorZone 은 바꾸지 않음. 예전 간단한 모델은 tools/blender/web/car_simple_legacy.glb
  *  - 마우스 드래그 회전, 휠 확대·축소 (OrbitControls)
  *  - 화면이 바뀔 때만 다시 그린다 (항상 돌리는 렌더 루프 없음)
  */
@@ -34,9 +35,11 @@ export class CarViewer {
     const grid = new THREE.GridHelper(12, 24, 0x3a404c, 0x262a33);
     this.scene.add(grid);
 
-    // 옆에서 약간 앞·위 (차 길이 약 5.5 m 가 한 화면에 들어오게)
+    // 앞 3/4 위쪽: 프런트·리어 윙 플랩이 위에서 보여 각도 변화가 잘 드러난다.
+    // 옆에 가까운 카메라는 엔드플레이트가 플랩을 가린다. 위치는 화면 비교로 고른 가정값:
+    // 윙 0°↔20° 에서 바뀌는 화소가 예전 위치 (4.2, 2.0, 5.6) 보다 프런트 약 2.2배·리어 약 1.7배
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.05, 200);
-    this.camera.position.set(4.2, 2.0, 5.6);
+    this.camera.position.set(4.8, 3.2, 2.8);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.35, 0);
     this.controls.minDistance = 1.5;

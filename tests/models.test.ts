@@ -6,25 +6,6 @@ import { parseCenterlineCsv } from '../src/physics/track';
 
 /** Node 에서 glb 파일을 Three.js 장면으로 읽는다 (브라우저 화면과 같은 로더) */
 
-/** 물체(자식 포함) 꼭짓점 중 x 가 가장 큰 점과 가장 작은 점의 세계 좌표 */
-function extremes(obj: THREE.Object3D) {
-  obj.updateWorldMatrix(true, true);
-  let max = new THREE.Vector3(-Infinity, 0, 0);
-  let min = new THREE.Vector3(Infinity, 0, 0);
-  obj.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const pos = m.geometry.attributes.position;
-    const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      if (v.x > max.x) max = v.clone();
-      if (v.x < min.x) min = v.clone();
-    }
-  });
-  return { front: max, back: min };
-}
-
 /** 회전 전 기준으로 앞전(x 최대)·뒤끝(x 최소) 꼭짓점을 고른 뒤, 같은 꼭짓점의 세계 좌표를 돌려주는 함수 */
 function tracker(mesh: THREE.Mesh) {
   const pos = mesh.geometry.attributes.position;
@@ -119,7 +100,8 @@ describe('Blender 모델 (glb) — Three.js 에서 읽기', () => {
       ['RearWing_Flap', 'RearWing_Endplate_L'],
       ['RearWing_Flap', 'RearWing_Endplate_R'],
       ['RearWing_Main', 'RearWing_Pylon_L'], // 스완넥 기둥이 메인플레인을 받침
-      ['RearWing_Pylon_L', 'Engine_Cover'], // 기둥 아래는 충돌 구조물
+      // 기둥 아래는 충돌 구조물: 고디테일 모델은 Crash_Structure 가 따로 있고, 예전 간단한 모델은 Engine_Cover 에 포함
+      ['RearWing_Pylon_L', car.getObjectByName('Crash_Structure') ? 'Crash_Structure' : 'Engine_Cover'],
       ['RearWing_Flap', 'RearWing_Main'], // 플랩은 메인플레인 바로 뒤 (틈 작음)
       ['Diffuser_Ramp', 'Floor'],
       ['Halo_Ring', 'Monocoque'],
@@ -147,9 +129,12 @@ describe('Blender 모델 (glb) — Three.js 에서 읽기', () => {
     const car = await loadGlb('../public/models/car.glb');
     const d = car.getObjectByName('Diffuser_Pivot')!;
     const { axis, sign } = d.userData as { axis: 'x' | 'y' | 'z'; sign: number };
-    const before = extremes(d);
+    // 회전 전에 고른 뒤끝 꼭짓점(같은 점)을 따라간다 (윙 검사와 같은 방식).
+    // 회전 뒤 다시 '가장 뒤 꼭짓점'을 고르면, 뒤쪽 벽이 높은 디퓨저(고디테일 모델)에서는 다른 꼭짓점이 뽑힌다
+    const track = tracker(car.getObjectByName('Diffuser_Ramp') as THREE.Mesh);
+    const before = track();
     d.rotation[axis] = sign * THREE.MathUtils.degToRad(12);
-    expect(extremes(d).back.y).toBeGreaterThan(before.back.y + 0.05);
+    expect(track().back.y).toBeGreaterThan(before.back.y + 0.05);
   });
 
   it('차고: Chassis 의 y 를 바꾸면 차체만 움직이고 바퀴는 그대로', async () => {

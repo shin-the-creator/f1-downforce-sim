@@ -13,9 +13,10 @@
 좌표: X = 옆(+X 가 한쪽), Y = 앞뒤 (앞 = −Y), Z = 위. 원점 = 휠베이스 가운데 바닥.
 
 치수 (m) 와 출처 / 상태
-  전장 5.5, 전폭 2.0, 휠베이스 3.6, 타이어 외경 0.72, 타이어 폭 앞 0.305 / 뒤 0.405
-      : 사용자 지정값. 참고로 전폭 2.0·휠베이스 3.6 은 FIA 2022~2025 규정 상한과 같고,
-        formula1.com 의 2026 규정 소개는 휠베이스 3.4 m·전폭 1.9 m·더 좁은 타이어로 줄어든다고 한다.
+  휠베이스 3.4, 전폭 1.9 : 2026 규정 (formula1.com "Everything you need to know about the new F1 rules for 2026")
+      차체는 2022~2025 비율(휠베이스 3.6·전폭 2.0)로 만든 뒤 remap_2026() 으로 줄인다:
+      옆(X)은 0.95 배, 앞뒤(Y)는 차축 안쪽 0.9 배 + 앞·뒤 끝 ±0.1 m 이동 (바퀴·브레이크·서스펜션·드라이버는 제외)
+  타이어 외경 0.72, 폭 앞 0.305 / 뒤 0.405 : 사용자 지정값 (2026 실제 타이어는 이보다 조금 좁다고 보도됨)
   18인치 림 반지름 0.2286 (= 9 in) : 정의값
   브레이크 디스크 지름 앞 0.328 / 뒤 0.28, 두께 0.032 : 근사 (보도·사진 기준)
   차체 단면, 윙 위치, 터널 높이, 헬멧 크기 등 나머지 : 사진을 보고 맞춘 근사값 (공식 도면 없음)
@@ -46,13 +47,13 @@ PH = ROOT / "tools" / "blender" / "_polyhaven"
 STAGE = int(os.environ.get("STAGE", "4"))
 
 # ── 치수 ──────────────────────────────────────────────────
-WB = 3.6
+WB = 3.4  # 2026 규정
 YF, YR = -WB / 2, WB / 2  # 앞·뒤 차축 Y
 TYRE_R = 0.36
 RIM_R = 0.2286
 TW_F, TW_R = 0.305, 0.405
-HT_F = 1.0 - TW_F / 2 - 0.005  # 바퀴 중심 X (전폭 2.0 안)
-HT_R = 1.0 - TW_R / 2 - 0.005
+HT_F = 0.95 - TW_F / 2 - 0.005  # 바퀴 중심 X (전폭 1.9 안)
+HT_R = 0.95 - TW_R / 2 - 0.005
 RIDE = 0.035  # 플랭크 아래면 높이 (근사)
 
 COL = {}
@@ -80,9 +81,12 @@ def base_mat(name, rgb, rough=0.5, metal=0.0):
 
 def make_base_materials():
     """1~3 단계에서는 색만 있는 기본 재질. 4 단계에서 노드 셰이더로 바꾼다."""
-    base_mat("MAT_Body_Paint", (0.01, 0.16, 0.22), 0.3)
-    base_mat("MAT_Accent", (0.85, 0.85, 0.82), 0.3)
-    base_mat("MAT_Flap", (0.9, 0.32, 0.04), 0.3)
+    # 리버리: 메탈릭 네이비 + 실버 투톤, 레드 포인트 (가상 디자인, 실제 팀 아님)
+    base_mat("MAT_Body_Paint", (0.010, 0.028, 0.085), 0.3)
+    base_mat("MAT_Accent", (0.75, 0.76, 0.78), 0.25, 0.9)
+    base_mat("MAT_Flap", (0.72, 0.02, 0.025), 0.3)
+    base_mat("MAT_Livery_Red", (0.72, 0.02, 0.025), 0.25)
+    base_mat("MAT_Livery_Silver", (0.75, 0.76, 0.78), 0.22, 0.9)
     base_mat("MAT_Carbon_F1", (0.03, 0.03, 0.035), 0.35)
     base_mat("MAT_Inlet_Black", (0.004, 0.004, 0.004), 0.9)
     base_mat("MAT_Tyre_Rubber", (0.03, 0.03, 0.03), 0.75)
@@ -288,6 +292,33 @@ def lathe(name, prof, center, mats, segs=48, axis_sign=1, **fin):
     return finish(o, **fin)
 
 
+def remap_2026():
+    """2022~2025 비율로 만든 차체를 2026 치수로 줄인다 (바퀴·브레이크·서스펜션은 이미 2026 위치로 만듦)"""
+    keep = ("Tyre_", "Rim_", "Wheel_", "CenterLock", "Brake_", "Suspension_Links", "Uprights")
+    driver = ("Helmet", "Visor", "HANS", "Safety", "Driver", "Bucket", "Steering")
+
+    def g(y):
+        return y - 0.1 if y >= 1.0 else (y + 0.1 if y <= -1.0 else 0.9 * y)
+
+    for c in bpy.data.collections:
+        if c.name[0] not in "123":
+            continue
+        for o in c.objects:
+            if o.type != "MESH" or o.name.startswith(keep):
+                continue
+            vs = o.data.vertices
+            if o.name.startswith(driver):  # 크기는 그대로, 위치만 옮김
+                yc = sum(v.co.y for v in vs) / len(vs)
+                dy = g(yc) - yc
+                for v in vs:
+                    v.co.y += dy
+                continue
+            for v in vs:
+                v.co.x *= 0.95
+                v.co.y = g(v.co.y)
+            o.data.update()
+
+
 def report(stage):
     objs = [o for c in bpy.data.collections for o in c.objects]
     bad = [o.name for o in objs if o.type == "MESH" and len(o.data.polygons) == 0]
@@ -488,6 +519,17 @@ def stage1():
             lp.append(airfoil_pts(Vector((x0, y0, z)), 0.30, cd, td, "2408", 8))
         groups.append((lp, True, True, 0))
     merge_lofts("Floor_VG_Fins", groups, ["MAT_Carbon_F1"], bevel=0.001)
+    # 레이싱 스트라이프: 노즈·엔진 커버 가운데를 따라가는 실버 띠 + 레드 핀스트라이프 (반쪽 → Mirror)
+    for nm, ys, xw, lift, mat in (
+        ("Nose_Silver", (-2.62, -2.3, -1.98, -1.62, -1.25, -0.97), 0.045, 0.0025, "MAT_Livery_Silver"),
+        ("Nose_Red", (-2.6, -2.3, -1.98, -1.62, -1.25, -0.97), 0.018, 0.0035, "MAT_Livery_Red"),
+        ("Engine_Silver", (0.95, 1.2, 1.5, 1.8, 2.0), 0.04, 0.0025, "MAT_Livery_Silver"),
+    ):
+        st = []
+        for y in ys:
+            w, zt = mono_at(y)
+            st.append([(xw * t, y, zt + lift - 0.25 * (xw * t / w) ** 2 * (zt * 0.25)) for t in (0.0, 0.5, 1.0)])
+        loft(f"Livery_Stripe_{nm}", st, [mat], closed=False, solid=0.0015, bevel=0.0)
     report(1)
 
 
@@ -530,8 +572,32 @@ def stage2():
         L = 0.62 - 0.32 * f
         y0 = -2.94 + 0.10 + 0.20 * f
         ep.append([(x + v, y0 + u, z) for u, v in lens(L, 0.004, 10)])
-    loft("FW_Endplate", ep, ["MAT_Accent"], cap0=True, cap1=True, bevel=0.0008)
-    # 다이브플레인 카나드 (엔드플레이트 안쪽 아래)
+    loft("FW_Endplate", ep, ["MAT_Carbon_F1"], cap0=True, cap1=True, bevel=0.0008)
+
+    def fw_ep(z):  # 높이 z 에서 엔드플레이트 바깥면 x, 앞 y, 길이
+        f = (z - 0.03) / 0.29
+        return 0.972 - 0.03 * f**2 + 0.0025, -2.84 + 0.20 * f, 0.62 - 0.32 * f
+
+    # 리버리 띠: 바깥면 위쪽 레드 + 실버 (엔드플레이트 위에 1.5 mm 덧댄 얇은 패널)
+    for nm, (za, zb), mat in (("Red", (0.22, 0.30), "MAT_Livery_Red"), ("Silver", (0.185, 0.215), "MAT_Livery_Silver")):
+        band = []
+        for z in (za, (za + zb) / 2, zb):
+            x, y, L = fw_ep(z)
+            band.append([(x + 0.0015 * t, y + 0.05 + (L - 0.10) * u, z) for t, u in ((0, 0), (0, 0.5), (0, 1), (1, 1), (1, 0.5), (1, 0))])
+        loft(f"FW_Endplate_Livery_{nm}", band, [mat], cap0=True, cap1=True, bevel=0.0, sub=False)
+    # 공기 유도 슬롯 3개 (바깥면의 검은 세로 틈 + 솟은 테두리)
+    slots = []
+    for k in range(3):
+        lp = []
+        for z in (0.05, 0.10, 0.15):
+            x, y, L = fw_ep(z)
+            ys = y + 0.16 + 0.11 * k + 0.25 * (z - 0.05)
+            lp.append([(x, ys, z), (x + 0.003, ys + 0.004, z), (x + 0.003, ys + 0.022, z), (x, ys + 0.026, z)])
+        slots.append((lp, True, True, 0))
+    merge_lofts("FW_Endplate_Slots", slots, ["MAT_Inlet_Black"], bevel=0.0)
+    # 엔드플레이트 바깥 다이브 플레인 2장 + 안쪽 아래 카나드
+    wing_loft("FW_DivePlane_Outer", [(0.975, -2.50, 0.13, 0.13, -14), (0.995, -2.50, 0.128, 0.11, -14)], ["MAT_Carbon_F1"], code="2410", bevel=0.001)
+    wing_loft("FW_DivePlane_Outer2", [(0.972, -2.42, 0.21, 0.10, -18), (0.99, -2.42, 0.208, 0.085, -18)], ["MAT_Livery_Red"], code="2410", bevel=0.001)
     wing_loft("FW_DivePlane", [(0.92, -2.66, 0.07, 0.10, -10), (0.965, -2.66, 0.075, 0.09, -10)], ["MAT_Carbon_F1"], code="2410", bevel=0.001)
 
     # 2-2 리어 윙: 메인 플레인 + 분리된 DRS 플랩 + 엔드플레이트 + 스완넥 파일론 2개 + DRS 액추에이터 + 빔 윙 2단
@@ -544,7 +610,27 @@ def stage2():
         x = 0.505 - 0.025 * max(0.0, (f - 0.6) / 0.4) ** 2
         L = 0.42 + 0.22 * math.sin(math.pi * min(1, f * 1.2))
         ep.append([(x + v, 1.98 + 0.06 * (1 - f) + u, z) for u, v in lens(L, 0.005, 10)])
-    loft("RW_Endplate", ep, ["MAT_Accent"], cap0=True, cap1=True, bevel=0.001)
+    loft("RW_Endplate", ep, ["MAT_Carbon_F1"], cap0=True, cap1=True, bevel=0.001)
+
+    def rw_ep(z):
+        f = (z - 0.36) / 0.64
+        return 0.505 - 0.025 * max(0.0, (f - 0.6) / 0.4) ** 2 + 0.003, 1.98 + 0.06 * (1 - f), 0.42 + 0.22 * math.sin(math.pi * min(1, f * 1.2))
+
+    for nm, (za, zb), mat in (("Silver", (0.80, 0.90), "MAT_Livery_Silver"), ("Red", (0.62, 0.79), "MAT_Livery_Red")):
+        band = []
+        for z in (za, (za + zb) / 2, zb):
+            x, y, L = rw_ep(z)
+            band.append([(x + 0.0015 * t, y + 0.05 + (L - 0.12) * u, z) for t, u in ((0, 0), (0, 0.5), (0, 1), (1, 1), (1, 0.5), (1, 0))])
+        loft(f"RW_Endplate_Livery_{nm}", band, [mat], cap0=True, cap1=True, bevel=0.0, sub=False)
+    # 윗부분 가로 루버 슬롯 4개 (와류 줄이는 틈) + 아래 바깥 다이브 플레인
+    slots = []
+    for k in range(4):
+        z = 0.925 + 0.014 * k
+        x, y, L = rw_ep(min(z, 0.99))
+        lp = [[(x, y + 0.04 + dy, z), (x + 0.003, y + 0.04 + dy, z + 0.002), (x + 0.003, y + 0.04 + dy, z + 0.007), (x, y + 0.04 + dy, z + 0.009)] for dy in (0.0, 0.12, 0.25)]
+        slots.append((lp, True, True, 0))
+    merge_lofts("RW_Endplate_Slots", slots, ["MAT_Inlet_Black"], bevel=0.0)
+    wing_loft("RW_Endplate_DivePlane", [(0.508, 2.02, 0.44, 0.16, -8), (0.53, 2.03, 0.445, 0.13, -8)], ["MAT_Carbon_F1"], code="2410", bevel=0.001)
     path = [(0.07, 2.12, 0.42), (0.07, 2.06, 0.60), (0.07, 2.02, 0.80), (0.07, 2.06, 0.915), (0.07, 2.16, 0.925), (0.07, 2.24, 0.90)]
     loft("RW_SwanNeck_Pylon", sweep_loops(path, lambda t: [(v, u - 0.04) for u, v in lens(0.08 - 0.03 * t, 0.012, 8)], up=(1, 0, 0)), ["MAT_Carbon_F1"], cap0=True, cap1=True, bevel=0.0015)
     pod = [superloop(0.0, 0.905, w, h, h, y, 2.2, 2.2, 14, half=True) for y, w, h in ((2.17, 0.004, 0.004), (2.21, 0.018, 0.02), (2.30, 0.02, 0.022), (2.40, 0.012, 0.014), (2.46, 0.003, 0.003))]
@@ -573,7 +659,7 @@ def stage2():
     prof_cu = bpy.data.curves.new("Halo_Teardrop", "CURVE")
     prof_cu.dimensions = "2D"
     sp = prof_cu.splines.new("POLY")
-    td = [(0.024 * math.cos(t), 0.02 * math.sin(t) - (0.018 if math.sin(t) < 0 else 0) * abs(math.sin(t)) ** 3) for t in [2 * math.pi * k / 16 for k in range(16)]]
+    td = [(0.023 * math.cos(t), 0.021 * math.sin(t) - (0.012 if math.sin(t) < 0 else 0) * abs(math.sin(t)) ** 2) for t in [2 * math.pi * k / 20 for k in range(20)]]
     sp.points.add(len(td) - 1)
     for p, (u, v) in zip(sp.points, td):
         p.co = (u, v, 0, 1)
@@ -584,11 +670,16 @@ def stage2():
     cu = bpy.data.curves.new("Halo_Path", "CURVE")
     cu.dimensions = "3D"
     bz = cu.splines.new("BEZIER")
-    pts = [(0.0, -0.84, 0.905), (0.20, -0.70, 0.905), (0.29, -0.40, 0.895), (0.30, -0.12, 0.86), (0.285, 0.0, 0.74), (0.275, 0.05, 0.64)]
+    # 하나의 곡선: 모노코크 위 가운데 기둥 → 위로 솟아 → 양옆·뒤로 퍼지는 고리 → 뒤 고정부 (반쪽, Mirror 로 완성)
+    z0 = mono_at(-1.0)[1] - 0.02
+    pts = [(0.0, -1.02, z0), (0.0, -0.95, 0.80), (0.03, -0.86, 0.895), (0.13, -0.78, 0.912), (0.235, -0.62, 0.91), (0.288, -0.40, 0.90), (0.298, -0.18, 0.875), (0.288, -0.02, 0.80), (0.275, 0.05, 0.70), (0.27, 0.08, 0.62)]
+    rad = [1.9, 1.45, 1.1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.1, 1.3]  # 기둥·고정부는 굵게
     bz.bezier_points.add(len(pts) - 1)
-    for bp, p in zip(bz.bezier_points, pts):
+    for bp, p, r in zip(bz.bezier_points, pts, rad):
         bp.co = p
+        bp.radius = r
         bp.handle_left_type = bp.handle_right_type = "AUTO"
+    cu.resolution_u = 32
     cu.bevel_mode = "OBJECT"
     cu.bevel_object = prof
     cu.use_fill_caps = True
@@ -602,14 +693,12 @@ def stage2():
     me.materials.append(MATS["MAT_Carbon_F1"])
     for p in me.polygons:
         p.use_smooth = True
-    finish(halo, bevel=0.0)
-    # 가운데 기둥: 모노코크 윗면에서 솟아 헤일로 앞에 매끄럽게 붙음 (로프트)
-    pil = [superloop(0.0, 0.0, w, d, d, 0.0, 2.2, 2.2, 14) for w, d in ((0.045, 0.06), (0.03, 0.035), (0.025, 0.028))]
-    path = [(0.0, -0.98, mono_at(-0.98)[1] - 0.01), (0.0, -0.92, 0.78), (0.0, -0.86, 0.90)]
-    loops = []
-    for (cx, cy, cz), lp in zip(path, pil):
-        loops.append([(x, cy + z, cz) for x, _, z in lp])
-    loft("Halo_Pillar", loops, ["MAT_Carbon_F1"], cap0=True, cap1=True, bevel=0.0)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bm.to_mesh(me)
+    bm.free()
+    finish(halo, bevel=0.0015)
 
     # 2-4 더블 위시본 서스펜션: 납작한 에어포일 단면 링크 + 업라이트 (왼쪽만 → Mirror)
     foil = [(u - 0.03, v) for u, v in lens(0.06, 0.014, 6)]
@@ -732,27 +821,48 @@ def stage3():
     loft("Bucket_Seat", seat, ["MAT_Seat"], closed=False, solid=0.01, bevel=0.0)
     torso = [superloop(0.0, cz, w, ht, hb, y, 2.4, 2.4, 16, half=True) for y, cz, w, ht, hb in ((-0.70, 0.40, 0.10, 0.06, 0.08), (-0.40, 0.46, 0.17, 0.09, 0.1), (-0.12, 0.56, 0.19, 0.07, 0.12), (-0.04, 0.60, 0.16, 0.05, 0.1), (0.0, 0.62, 0.05, 0.03, 0.04))]
     loft("Driver_Torso", torso, ["MAT_Suit"], closed=False, cap0=True, cap1=True, bevel=0.0)
-    # 헬멧: 앞뒤 단면 루프 로프트 (턱 친바가 앞쪽 아래로 나옴)
-    hm = [
-        (-0.272, 0.705, 0.05, 0.03, 0.05),
-        (-0.255, 0.715, 0.095, 0.075, 0.085),
-        (-0.215, 0.735, 0.118, 0.115, 0.10),
-        (-0.15, 0.745, 0.126, 0.135, 0.095),
-        (-0.08, 0.745, 0.12, 0.13, 0.085),
-        (-0.025, 0.74, 0.095, 0.10, 0.07),
-        (0.005, 0.735, 0.045, 0.05, 0.035),
+    # 헬멧: 높이별 가로 단면(앞 가운데 → 옆 → 뒤 가운데 반쪽)을 아래→위로 로프트.
+    # 아래 앞쪽은 턱 보호대가 튀어나오고, 뒤통수는 길게 빠짐. 눈 높이 단면은 앞쪽을 안으로 파서 아이포트를 만든다.
+    y0 = -0.125
+    hm = [  # (z, 반폭 W, 앞 길이 F, 뒤 길이 Bk, 아이포트 깊이)
+        (0.625, 0.085, 0.125, 0.100, 0.0),
+        (0.655, 0.108, 0.152, 0.130, 0.0),
+        (0.690, 0.120, 0.158, 0.150, 0.0),
+        (0.725, 0.126, 0.150, 0.163, 0.0),
+        (0.733, 0.128, 0.149, 0.166, 0.0),
+        (0.742, 0.129, 0.148, 0.167, 0.032),
+        (0.800, 0.128, 0.144, 0.166, 0.032),
+        (0.810, 0.126, 0.140, 0.163, 0.0),
+        (0.830, 0.118, 0.128, 0.155, 0.0),
+        (0.860, 0.095, 0.100, 0.130, 0.0),
+        (0.880, 0.056, 0.060, 0.085, 0.0),
+        (0.890, 0.012, 0.015, 0.020, 0.0),
     ]
-    loft("Helmet_Shell", [superloop(0.0, cz, w, ht, hb, y, 2.2, 2.6, 20, half=True) for y, cz, w, ht, hb in hm], ["MAT_Helmet_Paint"], closed=False, cap0=True, cap1=True, bevel=0.0)
-    # 바이저 (이리듐): 헬멧 앞면을 따라 휜 띠 + 두께
+
+    def hslice(z, W, F, Bk, rec, n=18, th_max=math.pi):
+        pts = []
+        for k in range(n + 1):
+            th = th_max * k / n
+            c, s_ = math.cos(th), math.sin(th)
+            x = W * abs(s_) ** (2 / 2.3)
+            y = y0 - (F if c > 0 else Bk) * math.copysign(abs(c) ** (2 / 2.3), c)
+            if rec and c > 0.42:
+                y += rec * ((c - 0.42) / 0.58) ** 0.35
+            pts.append((x, y, z))
+        return pts
+
+    loft("Helmet_Shell", [hslice(*h) for h in hm], ["MAT_Helmet_Paint"], closed=False, cap0=True, cap1=True, bevel=0.0015)
+    # 바이저: 아이포트 안쪽에 두께 4 mm 곡면 (파인 면보다 1.2 cm 앞, 쉘 표면보다 안쪽)
     vz = []
-    for z in (0.742, 0.765, 0.79):
-        vz.append([(x, -0.276 + 0.048 * (x / 0.115) ** 2 + 0.6 * (z - 0.765) ** 2, z) for x in (0.0, 0.04, 0.075, 0.10, 0.115)])
-    loft("Visor_Iridium", vz, ["MAT_Visor_Iridium"], closed=False, solid=0.003, bevel=0.0)
+    for z in (0.745, 0.771, 0.797):
+        W, F = 0.1285, 0.1465
+        vz.append([p for p in hslice(z, W, F, 0.166, 0.020, 8, math.radians(66))])
+    loft("Visor_Iridium", vz, ["MAT_Visor_Iridium"], closed=False, solid=0.004, bevel=0.0)
     pins = []
-    for z in (0.75, 0.78):
+    for z in (0.752, 0.79):
         pins.append(([superloop(0.118, z, 0.006, 0.006, 0.006, y, 2, 2, 8) for y in (-0.205, -0.19)], True, True, 0))
     merge_lofts("Visor_TearOff_Pins", pins, ["MAT_Inlet_Black"], bevel=0.0)
-    wing_loft("Helmet_Spoiler", [(0.0, -0.06, 0.88, 0.07, 12), (0.07, -0.055, 0.875, 0.06, 12)], ["MAT_Helmet_Paint"], code="4412", bevel=0.0)
+    wing_loft("Helmet_Spoiler", [(0.0, 0.0, 0.872, 0.075, 14), (0.065, 0.006, 0.862, 0.06, 14)], ["MAT_Helmet_Paint"], code="4412", bevel=0.0)
     hans = sweep_loops([(0.0, 0.03, 0.655), (0.08, 0.01, 0.645), (0.13, -0.04, 0.625), (0.14, -0.12, 0.60)], ellipse2d(0.03, 0.012, 10))
     loft("HANS_Device", hans, ["MAT_Carbon_F1"], cap0=False, cap1=True, bevel=0.0)
     flat = [(-0.022, -0.002), (0.022, -0.002), (0.022, 0.002), (-0.022, 0.002)]
@@ -785,7 +895,7 @@ def shader_carbon():
     N = nt.nodes.new
     tc = N("ShaderNodeTexCoord")
     mp = N("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (160, 160, 160)  # 약 6 mm 칸 (가정값)
+    mp.inputs["Scale"].default_value = (800, 800, 800)  # 칸 약 1.25 mm: 3K 트윌 토우 폭에 가깝게 (가정값)
     ck = N("ShaderNodeTexChecker")
     ck.inputs["Scale"].default_value = 1.0
     wv = N("ShaderNodeTexWave")
@@ -828,7 +938,7 @@ def shader_paint():
     bump.inputs["Strength"].default_value = 0.02
     nt.links.new(nz.outputs["Fac"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
-    b.inputs["Base Color"].default_value = (0.01, 0.16, 0.22, 1)
+    b.inputs["Base Color"].default_value = (0.010, 0.028, 0.085, 1)
     b.inputs["Metallic"].default_value = 0.85
     b.inputs["Roughness"].default_value = 0.18
     b.inputs["Coat Weight"].default_value = 1.0
@@ -886,7 +996,7 @@ def shader_misc():
     b = MATS["MAT_Visor_Iridium"].node_tree.nodes["Principled BSDF"]
     b.inputs["Thin Film Thickness"].default_value = 420.0  # 이리듐 무지개 반사
     b.inputs["Thin Film IOR"].default_value = 1.8
-    for n in ("MAT_Helmet_Paint", "MAT_Accent", "MAT_Flap"):
+    for n in ("MAT_Helmet_Paint", "MAT_Accent", "MAT_Flap", "MAT_Livery_Red", "MAT_Livery_Silver"):
         bb = MATS[n].node_tree.nodes["Principled BSDF"]
         bb.inputs["Coat Weight"].default_value = 1.0
         bb.inputs["Coat Roughness"].default_value = 0.03
@@ -1035,9 +1145,12 @@ if __name__ == "__main__":
     bpy.ops.wm.read_factory_settings(use_empty=True)
     OUT.mkdir(parents=True, exist_ok=True)
     make_base_materials()
-    for n, fn in ((1, stage1), (2, stage2), (3, stage3), (4, stage4)):
+    for n, fn in ((1, stage1), (2, stage2), (3, stage3)):
         if n <= STAGE:
             fn()
+    remap_2026()  # 차체를 2026 치수로 (서킷을 만들기 전에)
+    if STAGE >= 4:
+        stage4()
     mode = os.environ.get("RENDER", "")
     if mode == "check":
         check_world()
@@ -1054,7 +1167,7 @@ if __name__ == "__main__":
         shot(IMG / "f1hq_rear34.jpg", (-4.2, 5.0, 1.9), (0, 0.5, 0.45), 42, s, (1600, 900), sc)
         shot(IMG / "f1hq_side.jpg", (8.5, 0.0, 0.7), (0, 0, 0.45), 45, s, (1600, 900), sc)
         shot(IMG / "f1hq_detail_wheel.jpg", (2.0, -3.0, 0.75), (0.8, -1.8, 0.36), 55, s, (1600, 900), sc)
-        shot(IMG / "f1hq_detail_cockpit.jpg", (0.9, -1.7, 1.45), (0, -0.3, 0.68), 42, s, (1600, 900), sc)
+        shot(IMG / "f1hq_detail_cockpit.jpg", (0.75, -1.55, 1.12), (0, -0.2, 0.72), 40, s, (1600, 900), sc)
     summary()
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "f1_hq.blend"))
     sys.stdout.flush()

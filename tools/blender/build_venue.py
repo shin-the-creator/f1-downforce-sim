@@ -31,7 +31,7 @@ import bpy  # bpy 를 먼저 불러와야 bmesh 를 쓸 수 있다
 import bmesh  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_track import TRACKS, make_ground, read_centerline, read_terrain  # noqa: E402
+from build_track import TRACKS, make_ground, read_centerline, read_terrain, sample_terrain  # noqa: E402
 from common import empty, export_glb, finish, material, mesh_object, reset_scene, textured_material  # noqa: E402
 from textures import make_all as make_textures  # noqa: E402
 from geo import latlon_to_local  # noqa: E402
@@ -83,6 +83,9 @@ FOUNTAIN_R, FOUNTAIN_H = 3.0, 0.6  # 점으로만 있는 분수: 둥근 수반 �
 PARK_TREE_SPACING = 11.0
 PARK_BED_EVERY = 450.0  # 공원 면적 이 m² 마다 화단 하나
 TREE_ROAD_CLEAR = 2.0
+PIER_TOP = 1.0  # 부두 윗면 높이 m (기존 가정값)
+# 이 높이(m)보다 낮게 보간되는 곳 = 고도 데이터 없는 바다 칸에 걸침 (바다 −1 m 와 섞임). 해안 0 m 선 위 여유 0.5 m, 가정값
+SEA_LAND_Z = 0.5
 # 보행로·광장: 조형물은 실제로도 이 위에 서 있으므로 조형물 배치 검사에서는 막지 않는다
 PEDESTRIAN_WAYS = {"pedestrian", "footway", "path", "steps", "living_street", "corridor"}  # 도로·피트 가장자리에서 띄우는 거리 m (가정값)
 TREE_BUILDING_CLEAR = 3.0  # 건물·관중석 벽에서 띄우는 거리 m (가정값, 잎 반지름 정도)
@@ -513,6 +516,8 @@ def build(track_id: str):
         p, d = nearest(x, y)
         return d - (max(p[2], p[3]) if p else 0)  # 트랙 가장자리로부터 거리
 
+    # 부두·방파제 면 (바다 칸 위 건물을 세울지 판단). 건물보다 먼저 모은다
+    pier_polys = [pp for el in osm["elements"] if el.get("tags", {}).get("man_made") in ("pier", "breakwater") for pp in outer_rings(el, to_xy)]
     for el in osm["elements"]:
         t = el.get("tags", {})
         # ── 건물·관중석 ──
@@ -528,7 +533,24 @@ def build(track_id: str):
                     counts["skipped_over_track"] = counts.get("skipped_over_track", 0) + 1
                     continue
                 ob_add(ob_polys, poly, poly)
-                base = min(ground(x, y) for x, y in poly) - 0.2  # 비탈에서도 땅에 묻히게 가장 낮은 곳 기준
+                # 지형 고도 데이터가 없는 칸(바다, sample_terrain 이 −1 m 와 섞음) 위 건물:
+                # OSM 부두·방파제 위면 부두 윗면(PIER_TOP)에 세우고, 아니면 높이 근거가 없어 뺀다
+                # 바닥 일부가 지형 격자 밖이면 그 부분 높이 데이터가 없어(ground 가 −1 m) 바다 높이로 끌려 내려가고,
+                # 지형 메시 가장자리 밖 허공에 선다 → 뺀다
+                if any(sample_terrain(terr, x, y) is None for x, y in poly):
+                    counts["skipped_off_grid"] = counts.get("skipped_off_grid", 0) + 1
+                    continue
+                on_sea = (sample_terrain(terr, cx, cy) if sample_terrain(terr, cx, cy) is not None else -1.0) < SEA_LAND_Z
+                if on_sea:
+                    if any(point_in_poly(cx, cy, pp) for pp in pier_polys):
+                        base_override = PIER_TOP - 0.2
+                        counts["on_pier"] = counts.get("on_pier", 0) + 1
+                    else:
+                        counts["skipped_on_sea"] = counts.get("skipped_on_sea", 0) + 1
+                        continue
+                else:
+                    base_override = None
+                base = base_override if base_override is not None else min(ground(x, y) for x, y in poly) - 0.2  # 비탈에서도 땅에 묻히게 가장 낮은 곳 기준
                 H = height_of(t)
                 if t.get("building") == "grandstand":
                     # 경사 좌석: 트랙에 가까운 쪽이 낮고(GRANDSTAND_LOW) 먼 쪽이 높다(H)
@@ -590,9 +612,23 @@ def build(track_id: str):
         # ── 벽·울타리·생울타리 ──
         if t.get("barrier") in WALL and el["type"] == "way":
             line = [p for p in polyline(el, to_xy) if inside_grid(*p)]
-            if len(line) >= 2:
-                h, th = WALL[t["barrier"]]
-                (B["hedges"] if t["barrier"] == "hedge" else B["walls"]).wall(densify(line, 6), h, th, ground)
+            # 트랙을 가로지르는 구간은 끊는다: OSM 벽이 다리 위(layer=1, 몬차)·트랙 옆 옹벽(모나코)인데
+            # 땅 높이에 세우면 트랙을 막는 벽이 된다. 트랙 가장자리 1 m(가정값) 안의 점에서 선을 나눈다
+            parts, cur = [], []
+            for p_ in densify(line, 6):
+                if track_dist(*p_) < 1.0:
+                    if len(cur) >= 2:
+                        parts.append(cur)
+                    cur = []
+                    counts["wall_cut"] = counts.get("wall_cut", 0) + 1
+                else:
+                    cur.append(p_)
+            if len(cur) >= 2:
+                parts.append(cur)
+            h, th = WALL[t["barrier"]]
+            for part in parts:
+                (B["hedges"] if t["barrier"] == "hedge" else B["walls"]).wall(part, h, th, ground)
+            if parts:
                 counts["walls"] += 1
             continue
         # ── 물·수영장 ──
@@ -610,7 +646,7 @@ def build(track_id: str):
             if rings:
                 for poly in rings:
                     if inside_grid(*poly[0]):
-                        B["piers"].prism(poly, -1.0, [1.0] * len(poly))
+                        B["piers"].prism(poly, -1.0, [PIER_TOP] * len(poly))
             else:
                 line = [p for p in polyline(el, to_xy) if inside_grid(*p)]
                 if len(line) >= 2:

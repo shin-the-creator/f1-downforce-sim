@@ -1,6 +1,6 @@
 /**
  * 레이스 3D 화면의 장면 (Three.js) — 첫 단계: 서킷 위 출발점에 정지한 차를 보여 준다 (재생 없음)
- *  - 트랙: public/models/{monza,monaco}_track.glb + 경기장(나무·건물·조형물) {id}_venue.glb — 경기장은 보기만, 높이 계산·카메라 충돌에는 안 씀
+ *  - 트랙: public/models/{monza,monaco}_track.glb + 경기장(나무·건물·조형물) {id}_venue.glb — 경기장은 높이 계산에는 안 쓰고, 건물·관중석만 카메라 가림 검사에 씀
  *  - 차: public/models/car.glb (이름·계층·colorZone 은 바꾸지 않고, 셋업 자세만 적용)
  *  - 차 높이: 앞·뒤 차축 아래 도로(Track_Asphalt)에 위에서 광선을 쏴서 맞춘다 (src/race/placement.ts)
  *  - 재생: raceView.ts 가 랩 결과를 시간으로 찾아(src/race/playback.ts) showSample 로 차를 옮긴다.
@@ -99,6 +99,7 @@ export class RaceViewer {
   private loader = new GLTFLoader();
   private tracks = new Map<CircuitId, THREE.Object3D>();
   private venues = new Map<CircuitId, THREE.Object3D>();
+  private venueBlockers: THREE.Object3D[] = [];
   private car: THREE.Object3D | null = null;
   private halfWheelbase = 1.7;
   /** 왼쪽·오른쪽 바퀴 사이 거리의 절반 (m): 바퀴 노드 z 위치에서 읽는다 */
@@ -276,6 +277,12 @@ export class RaceViewer {
       if (k === id) this.scene.add(o);
       else this.scene.remove(o);
     }
+    // 카메라가 건물 안으로 들어가지 않게, 경기장 건물·관중석도 카메라 가림 검사에 넣는다
+    const blockers: THREE.Object3D[] = [];
+    this.venues.get(id)?.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && /^Venue_(Buildings|Grandstand)/.test(o.name)) blockers.push(o);
+    });
+    this.venueBlockers = blockers;
     t.updateMatrixWorld(true);
     this.trackObj = t;
     let f = this.fields.get(id);
@@ -420,7 +427,7 @@ export class RaceViewer {
     const len = d.length();
     this.ray.set(c, d.divideScalar(len));
     this.ray.far = len;
-    const hit = this.ray.intersectObject(this.trackObj, true).length > 0;
+    const hit = this.ray.intersectObject(this.trackObj, true).length > 0 || this.ray.intersectObjects(this.venueBlockers, false).length > 0;
     this.ray.far = Infinity;
     return hit;
   }

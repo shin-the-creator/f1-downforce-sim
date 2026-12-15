@@ -17,10 +17,11 @@ import { decalDepthBias, HeightField, liftAboveRoad } from '../race/heightField'
 const DECAL_MIN = 0.004;
 const DECAL_MAX = 0.03;
 /**
- * 도로 위 표시의 깊이 비교 bias (m, 가정값). 꼭짓점을 맞춘 뒤에도 남는 모나코 최대 파묻힘 66 mm(tests/raceSurface.test.ts 측정)
- * 보다 조금 크게. 표시에만 쓰고 차체에는 쓰지 않는다.
+ * 도로 위 표시의 깊이 비교 bias (m, 가정값). 꼭짓점을 맞춘 뒤에도 남는 최대 파묻힘(지금 모나코 11.3 mm,
+ * tests/raceSurface.test.ts 측정)보다 크고, 차 바닥 높이(refRideHeight 30 mm)의 절반이라 표시가 차 바닥 위로 그려지지 않게.
+ * (예전 80 mm 는 차 바닥보다 커서 출발선 흰 띠가 차 바닥을 덮어 보였다.) 표시에만 쓰고 차체에는 쓰지 않는다.
  */
-export const DECAL_BIAS = 0.08;
+export const DECAL_BIAS = 0.015;
 /** 고쳐 맞출 도로 위 표시 (트랙 GLB 노드 이름) */
 const DECALS = /^(Track_Line_[LR]|Track_Kerbs_[LR]|StartLine|Start_Grid)$/;
 /** 화면에서 숨기는 노드 */

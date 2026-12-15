@@ -101,8 +101,15 @@ def sample_terrain(t, x, y):
     """
     nx, ny, x0, y0, step, z = t
     fx, fy = (x - x0) / step, (y - y0) / step
+    # 격자 맨 끝 줄·칸(fx == nx−1)도 격자 안이다: 예전에는 이 점을 격자 밖(None → 해발 −1 m)으로 봐서
+    # 지형 메시 마지막 줄·칸이 −1 m 로 꺾여 내려가 가장자리에 검은 쐐기 면이 생겼다. 부동소수 오차 1e-6 칸까지 허용
+    if -1e-6 <= fx <= nx - 1 + 1e-6:
+        fx = min(max(fx, 0.0), nx - 1.0)
+    if -1e-6 <= fy <= ny - 1 + 1e-6:
+        fy = min(max(fy, 0.0), ny - 1.0)
     i, j = int(math.floor(fx)), int(math.floor(fy))
-    if i < 0 or j < 0 or i >= nx - 1 or j >= ny - 1:
+    i, j = (nx - 2 if i == nx - 1 else i), (ny - 2 if j == ny - 1 else j)
+    if i < 0 or j < 0 or fx > nx - 1 or fy > ny - 1:
         return None
     sea = -1.0
     a, b, c, d = (v if v is not None else sea for v in (z[j][i], z[j][i + 1], z[j + 1][i], z[j + 1][i + 1]))
@@ -260,6 +267,9 @@ def build_terrain(name, raw_pts, t, mat, step=10.0, tile=20.0):
         f.use_smooth = True
         if f.normal.z < 0:
             f.flip()
+    # 지형은 높이 면(위에서만 보는 판)이라 뒷면을 그리지 않는다(GLB doubleSided=false).
+    # 양면이면 지형 가장자리 밖·아래에서 볼 때 아랫면이 검은 쐐기처럼 보였다
+    mat.use_backface_culling = True
     return obj
 
 

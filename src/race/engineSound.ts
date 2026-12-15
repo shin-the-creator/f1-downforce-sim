@@ -24,6 +24,32 @@ export function engineParams(v: number, vMax: number): { freq: number; gain: num
   return { freq: ENGINE_F_MIN + (ENGINE_F_MAX - ENGINE_F_MIN) * x, gain: ENGINE_G_MIN + (ENGINE_G_MAX - ENGINE_G_MIN) * x };
 }
 
+/** 녹음 위치를 다시 맞추는 어긋남 기준 (s, 가정값) */
+export const ONBOARD_RESYNC_S = 1.5;
+/** 녹음 재생 속도 허용 범위 (가정값: 음높이 유지 늘이기가 어색해지는 범위 밖이면 녹음은 끄고 합성음만) */
+export const ONBOARD_RATE_MIN = 0.5;
+export const ONBOARD_RATE_MAX = 2.5;
+
+/**
+ * 온보드 녹음 동기화 판단 (순수 함수).
+ *  - 목표 위치 = 랩 진행률 × 녹음 길이, 재생 속도 = 배속 × 녹음 길이 / 랩타임.
+ *  - 목표 위치가 탐색 가능 범위(seekable) 밖이면 녹음은 끈다:
+ *    HTTP Range 를 지원하지 않는 서버에서는 탐색이 0 s 로 되돌아가, 매 프레임 0 s 부터 다시 재생되던 문제를 막는다.
+ *  - 이미 탐색 중(seeking)이면 다시 탐색하지 않는다.
+ */
+export function onboardDecision(x: {
+  progress: number; speedMul: number; lapTime: number; duration: number;
+  current: number; seeking: boolean; seekableEnd: number; running: boolean;
+}): { play: boolean; seek: boolean; want: number; rate: number } {
+  const want = Math.min(Math.max(x.progress, 0), 1) * x.duration;
+  const rate = (x.speedMul * x.duration) / Math.max(x.lapTime, 1);
+  const inRate = rate >= ONBOARD_RATE_MIN && rate <= ONBOARD_RATE_MAX;
+  const off = Math.abs(x.current - want) > ONBOARD_RESYNC_S;
+  const canSeek = want <= x.seekableEnd;
+  const play = x.running && inRate && x.progress < 1 && (!off || canSeek || x.seeking);
+  return { play, seek: play && off && canSeek && !x.seeking, want, rate };
+}
+
 type Ctor = typeof AudioContext;
 
 export class EngineSound {
@@ -39,9 +65,6 @@ export class EngineSound {
   private onboard: HTMLAudioElement | null = null;
   private onboardUrl: string | null = null;
   private onboardGain: GainNode | null = null;
-  /** 녹음 길이에 맞춘 재생 속도가 이 범위를 벗어나면 녹음은 끄고 합성음만 (가정값: 음높이 유지 늘이기가 어색해지는 범위) */
-  static readonly ONBOARD_RATE_MIN = 0.5;
-  static readonly ONBOARD_RATE_MAX = 2.5;
 
   constructor(private makeCtx: () => AudioContext | null = () => {
     const C = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: Ctor }).webkitAudioContext) as Ctor | undefined;
@@ -111,16 +134,15 @@ export class EngineSound {
   syncOnboard(progress: number, speedMul: number, lapTime: number): void {
     const a = this.onboard;
     if (!a || !this.ctx || !this.onboardGain || !this.onboardUrl || !isFinite(a.duration) || a.duration <= 0) return;
-    const rate = (speedMul * a.duration) / Math.max(lapTime, 1);
-    const ok = this.running && rate >= EngineSound.ONBOARD_RATE_MIN && rate <= EngineSound.ONBOARD_RATE_MAX && progress < 1;
-    this.onboardGain.gain.setTargetAtTime(ok ? 1 : 0, this.ctx.currentTime, SMOOTH_S);
-    if (!ok) {
+    const seekEnd = a.seekable.length ? a.seekable.end(a.seekable.length - 1) : 0;
+    const d = onboardDecision({ progress, speedMul, lapTime, duration: a.duration, current: a.currentTime, seeking: a.seeking, seekableEnd: seekEnd, running: this.running });
+    this.onboardGain.gain.setTargetAtTime(d.play ? 1 : 0, this.ctx.currentTime, SMOOTH_S);
+    if (!d.play) {
       if (!a.paused) a.pause();
       return;
     }
-    const want = progress * a.duration;
-    if (Math.abs(a.currentTime - want) > 1.5) a.currentTime = want;
-    if (Math.abs(a.playbackRate - rate) > 0.01) a.playbackRate = rate;
+    if (d.seek) a.currentTime = d.want;
+    if (Math.abs(a.playbackRate - d.rate) > 0.01) a.playbackRate = d.rate;
     if (a.paused) void a.play().catch(() => undefined);
   }
 

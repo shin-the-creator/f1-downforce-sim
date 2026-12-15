@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENGINE_F_MAX, ENGINE_F_MIN, EngineSound, engineParams } from '../src/race/engineSound';
+import { ENGINE_F_MAX, ENGINE_F_MIN, EngineSound, engineParams, onboardDecision } from '../src/race/engineSound';
 
 /** 노드 생성 횟수를 세는 가짜 AudioContext */
 function fakeCtx() {
@@ -57,5 +57,35 @@ describe('온보드 녹음 층', () => {
     s.syncOnboard(0.5, 1, 80);
     expect(s.state.created).toBe(false);
     expect(s.state.onboard).toBeNull();
+  });
+});
+
+describe('온보드 녹음 동기화 판단', () => {
+  const base = { speedMul: 1, lapTime: 81.35, duration: 95, current: 0, seeking: false, seekableEnd: 95, running: true };
+  it('목표 위치 = 진행률 × 녹음 길이 (0 %, 6 %, 50 %, 100 %)', () => {
+    for (const [p, w] of [[0, 0], [0.06, 5.7], [0.5, 47.5], [1, 95]] as const) expect(onboardDecision({ ...base, progress: p }).want).toBeCloseTo(w, 9);
+  });
+  it('재생 속도 = 배속 × 녹음 길이 / 랩타임, ×1·×2 는 재생, ×4 는 범위 밖이라 끔', () => {
+    expect(onboardDecision({ ...base, progress: 0.1, current: 9.5 }).rate).toBeCloseTo(95 / 81.35, 9);
+    const x2 = onboardDecision({ ...base, progress: 0.1, current: 9.5, speedMul: 2 });
+    expect(x2.rate).toBeCloseTo((2 * 95) / 81.35, 9);
+    expect(x2.play).toBe(true);
+    expect(onboardDecision({ ...base, progress: 0.1, current: 9.5, speedMul: 4 }).play).toBe(false);
+  });
+  it('1.5 s 넘게 어긋나면 탐색, 그 안이면 탐색 안 함, 탐색 중이면 다시 탐색 안 함', () => {
+    expect(onboardDecision({ ...base, progress: 0.5, current: 47 }).seek).toBe(false);
+    expect(onboardDecision({ ...base, progress: 0.5, current: 10 }).seek).toBe(true);
+    const s = onboardDecision({ ...base, progress: 0.5, current: 0, seeking: true });
+    expect([s.play, s.seek]).toEqual([true, false]);
+  });
+  it('탐색할 수 없는 서버(seekable 끝 0 s)에서 어긋나면 0 s 부터 다시 틀지 않고 녹음을 끈다', () => {
+    const d = onboardDecision({ ...base, progress: 0.06, current: 0.5, seekableEnd: 0 });
+    expect([d.play, d.seek]).toEqual([false, false]);
+    // 처음(0 %) 은 탐색이 필요 없어 그대로 재생
+    expect(onboardDecision({ ...base, progress: 0, current: 0, seekableEnd: 0 }).play).toBe(true);
+  });
+  it('멈춤·랩 끝이면 재생 안 함', () => {
+    expect(onboardDecision({ ...base, progress: 0.5, current: 47.5, running: false }).play).toBe(false);
+    expect(onboardDecision({ ...base, progress: 1, current: 95 }).play).toBe(false);
   });
 });

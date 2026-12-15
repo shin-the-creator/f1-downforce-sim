@@ -550,6 +550,67 @@ GRID_SPACING = 8.0  # 칸 사이 앞뒤 간격 m (가정)
 GRID_OFFSET = 2.5  # 좌우로 엇갈리는 거리 m (가정)
 
 
+# 모나코 수영장 쪽 직선 오른쪽: 방호벽 바깥과 부두 지형 사이로 바다가 들어와 도로가 다리처럼 보이던 곳.
+# Blender (x, y) 범위 = Three.js x −260~−215, z 255~300 (조사 레이캐스트에서 바다가 맞은 x −230~−248, z 267~287 + 여유 10 m, 가정값)
+APRON_BOX_MONACO = (-260.0, -215.0, -300.0, -255.0)
+APRON_MAX_W = 20.0  # 에이프런 최대 폭 m (가정값: 조사 화면에서 만 폭 약 0~15 m 로 추정 + 여유)
+APRON_STEP = 0.25  # 지형 경계를 찾는 바깥 방향 탐색 간격 m (가정값)
+APRON_LAND = 0.1  # 지면이 해발 이 값 이상이면 바다 위로 드러난 지형으로 본다 m (가정값: 바다 면 윗면 0 m + 여유)
+APRON_SKIRT = 0.1  # 에이프런 바깥 가장자리 세로 면을 지면보다 이만큼 더 내려 지형 속에 묻는다 m (가정값)
+APRON_MIN_W = 0.3  # 이보다 좁은 단면은 만들지 않는다 m (가정값)
+
+
+def edge_apron(name, pts, normals, inner, ground, box, mat):
+    """
+    방호벽 바깥 ~ 지형 경계를 채우는 비주행용 콘크리트 띠 (가정 구조, 실제 부두 모양 자료 없음).
+    원인: make_ground 가 트랙 주변 지면을 노면 − 0.3 m 이하로 깎는데, 이 구간은 노면이 해발 0.3~0.4 m 라 깎인 지면이 해발 약 −0.07~0.2 m,
+      즉 바다 면(해발 0 m)과 거의 같은 높이가 되어 바다가 드러나고 지형과 바다 면이 겹쳐 깜빡였다.
+    단면마다 안쪽 가장자리는 방호벽 바깥면(inner(i))과 같은 자리, 바깥으로 APRON_STEP 씩 가며 지면이 해발 APRON_LAND 이상이 되는 곳까지.
+    바깥 가장자리에는 노면 높이에서 지면 − APRON_SKIRT 까지 내려가는 세로 면(name_Edge)을 붙여, 옆에서 띠 아래가 비어 보이지 않게 한다.
+    높이는 그 단면의 노면 높이 zc (strip 과 같은 방식) → 길이 방향 경사를 따른다. 폭 방향 1 m 칸 (노면과 같은 가정값).
+    이름이 Track_Asphalt·표시(DECALS)와 달라 주행 표면·물리 계산에는 들어가지 않는다.
+    """
+    x0, x1, y0, y1 = box
+    n = len(pts)
+    width = [0.0] * n
+    for i in range(n):
+        x, y, zc = pts[i][0], pts[i][1], pts[i][4]
+        nx, ny = normals[i]
+        sgn = 1 if inner(i) > 0 else -1
+        a = inner(i)
+        if not (x0 <= x + a * nx <= x1 and y0 <= y + a * ny <= y1):
+            continue
+        d = 0.0
+        while d < APRON_MAX_W:
+            o = a + sgn * d
+            if ground(x + o * nx, y + o * ny) >= APRON_LAND:
+                break
+            d += APRON_STEP
+        o = a + sgn * d
+        if d >= APRON_MIN_W and x0 <= x + o * nx <= x1 and y0 <= y + o * ny <= y1:
+            width[i] = d
+    sgn_of = lambda i: 1 if inner(i) > 0 else -1  # noqa: E731
+    obj = strip(name, pts, normals, inner, lambda i: inner(i) + sgn_of(i) * width[i], 0.0, mat, mask=lambda i: width[i] > 0, uv=(4.0, 4.0), lat_step=1.0)
+    obj["note"] = "비주행 에이프런 — 가정 구조 (방호벽 바깥 ~ 지형 경계, 폭은 지면 높이로 단면마다 결정)"
+    # 바깥 가장자리 세로 면 (연속 구간만)
+    bm = bmesh.new()
+    ring = {}
+    for i in range(n):
+        if width[i] > 0:
+            x, y, zc = pts[i][0], pts[i][1], pts[i][4]
+            nx, ny = normals[i]
+            o = inner(i) + sgn_of(i) * width[i]
+            px, py = x + o * nx, y + o * ny
+            ring[i] = (bm.verts.new((px, py, zc)), bm.verts.new((px, py, ground(px, py) - APRON_SKIRT)))
+    for i in ring:
+        j = (i + 1) % n
+        if j in ring:
+            bm.faces.new((ring[i][0], ring[j][0], ring[j][1], ring[i][1]))
+    edge = mesh_object(name + "_Edge", bm, mat)
+    print(f"{name}: 단면 {sum(1 for w in width if w > 0)}개, 폭 {min((w for w in width if w > 0), default=0):.2f}~{max(width):.2f} m")
+    return obj, edge
+
+
 def wall(name, pts, normals, offset, height, thick, mat):
     """트랙을 따라가는 방호벽 (offset: 각 점에서 왼쪽 법선 방향 거리 함수, 벽 안쪽 면 위치)"""
     bm = bmesh.new()
@@ -878,6 +939,8 @@ def build(track_id: str = "monza"):
                 if rw:
                     rw["note"] = "옹벽 — 가정 구조 (가까운 두 구간 높이 차를 막음)"
                     objs.append(rw)
+            if track_id == "monaco":
+                objs.extend(edge_apron("Track_Apron_R", pts, normals, lambda i: wr(i) - kerb_w - 0.6, g_fn, APRON_BOX_MONACO, asphalt))
         objs.append(fence_strip("Catch_Fence_R", pts, normals, lambda i: wr(i) - kerb_w - 0.45, 1.0, 3.0, fence_mat, open_air))
 
     # 상설 서킷: 코너 바깥쪽 런오프(포장) + 자갈밭 — 위치·폭은 가정 (실제 배치 데이터 없음)

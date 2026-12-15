@@ -215,6 +215,18 @@ def face_up_to_terrain(obj, terrain):
 
 WATER_STEP = 1.0  # 물 윗면 노출 비율 표본 간격 m (가정값)
 WATER_MIN_VISIBLE = 0.5  # 물 윗면이 이 비율 이상 지면 위로 드러날 때만 만든다 (가정값)
+FOUNTAIN_LIFT = 0.05  # 분수 수면을 폴리곤 안 지면 최고점보다 이만큼 위에 둔다 m (가정값: 지면과 겹쳐 깜빡이지 않을 최소 간격)
+
+
+def water_samples(poly):
+    """폴리곤 안 WATER_STEP m 격자 표본 (안에 표본이 없을 만큼 작으면 꼭짓점)"""
+    xs_, ys_ = [x for x, _ in poly], [y for _, y in poly]
+    samples = [
+        (min(xs_) + (i_ + 0.5) * WATER_STEP, min(ys_) + (j_ + 0.5) * WATER_STEP)
+        for i_ in range(int((max(xs_) - min(xs_)) / WATER_STEP) + 1)
+        for j_ in range(int((max(ys_) - min(ys_)) / WATER_STEP) + 1)
+    ]
+    return [q for q in samples if point_in_poly(q[0], q[1], poly)] or list(poly)
 
 
 def point_in_poly(x, y, poly):
@@ -784,17 +796,20 @@ def build(track_id: str):
                     zmin = min(ground(x, y) for x, y in poly)
                     if zmin < 0.5:  # 바다 높이의 물(항구 등)은 바다 면이 이미 있으므로 뺀다
                         continue
+                    if t.get("amenity") == "fountain":
+                        # 분수(OSM amenity=fountain): 실재 시설이라 묻힌 조각 기준으로 빼지 않는다.
+                        # 경사지에서는 최저 꼭짓점 기준 윗면이 대부분 지면에 묻히므로, 폴리곤 안 지면 최고점 + FOUNTAIN_LIFT 에 수면을 둔다.
+                        # OSM 에 수심·높이·형태 태그가 없어(barrier=kerb 는 테두리가 있다는 뜻만) 테두리·조형물은 만들지 않는다.
+                        zs = [ground(x, y) for x, y in water_samples(poly)]
+                        B["water"].prism(poly, min(zs) - 0.15, [max(zs) + FOUNTAIN_LIFT] * len(poly))
+                        counts["fountains"] = counts.get("fountains", 0) + 1
+                        print(f"분수 {el['id']} {t.get('name', '')}: 중심 Three ({sum(x for x, _ in poly) / len(poly):.1f}, {-sum(y for _, y in poly) / len(poly):.1f}), 수면 {max(zs) + FOUNTAIN_LIFT:.2f} m, 지면 {min(zs):.2f}~{max(zs):.2f} m")
+                        continue
                     top = zmin + 0.15
                     # 물 윗면이 실제로 지면 위로 드러나는 비율 (WATER_STEP m 격자 표본). 경사지·트랙 주변 깎인 땅에서는
                     # 대부분 지면에 묻히고 일부만 가는 조각으로 삐져나와(예: 모나코 Three (393, 6, −323) 부근) 파란 쐐기처럼 보였다.
                     # 드러나는 비율이 WATER_MIN_VISIBLE 보다 작으면 물 웅덩이로 보이지 않으므로 만들지 않는다
-                    xs_, ys_ = [x for x, _ in poly], [y for _, y in poly]
-                    samples = [
-                        (min(xs_) + (i_ + 0.5) * WATER_STEP, min(ys_) + (j_ + 0.5) * WATER_STEP)
-                        for i_ in range(int((max(xs_) - min(xs_)) / WATER_STEP) + 1)
-                        for j_ in range(int((max(ys_) - min(ys_)) / WATER_STEP) + 1)
-                    ]
-                    samples = [q for q in samples if point_in_poly(q[0], q[1], poly)] or list(poly)
+                    samples = water_samples(poly)
                     vis = sum(1 for x, y in samples if ground(x, y) < top - 0.02) / len(samples)
                     if vis < WATER_MIN_VISIBLE:
                         counts["water_hidden"] = counts.get("water_hidden", 0) + 1

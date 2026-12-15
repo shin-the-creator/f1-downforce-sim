@@ -814,6 +814,11 @@ def build(track_id: str = "monza"):
 
     # 시가지 서킷: 트랙 양옆 방호벽 (연석 바깥 0.3 m, 높이 1 m) + 그 위 철망 3 m — 연출용
     if cfg["barriers"]:
+        # 노면 가장자리 ~ 방호벽 안쪽 면 사이(연석 폭 + 0.3 m)를 노면 높이의 아스팔트로 채운다.
+        # 예전: 연석이 없는 구간은 이 띠가 비어, 근처 다른 구간 때문에 낮게 깎인 지형이 도랑(구멍)처럼 내려다보였다.
+        # 이름이 Track_Asphalt·표시(DECALS)와 달라 차 높이·주행 표면 계산에는 들어가지 않는다
+        objs.append(strip("Track_Verge_L", pts, normals, lambda i: wl(i), lambda i: wl(i) + kerb_w + 0.3, 0.0, asphalt, uv=(4.0, 4.0)))
+        objs.append(strip("Track_Verge_R", pts, normals, lambda i: wr(i) - kerb_w - 0.3, lambda i: wr(i), 0.0, asphalt, uv=(4.0, 4.0)))
         objs.append(wall("Barrier_L", pts, normals, lambda i: wl(i) + kerb_w + 0.3, 1.0, 0.3, barrier))
         objs.append(wall("Barrier_R", pts, normals, lambda i: wr(i) - kerb_w - 0.3, 1.0, 0.3, barrier))
         in_tunnel = set()

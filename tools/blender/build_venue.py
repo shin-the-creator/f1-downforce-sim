@@ -149,6 +149,19 @@ def area(poly):
     return 0.5 * sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))
 
 
+# 도로·피트 리본 중심선 샘플 간격 m (가정값). 높이는 지형 삼각형으로 잘라 맞추므로(draped) 곡선 모양만 정한다
+ROAD_STEP = 4.0
+
+
+def underground(tags):
+    """OSM 에서 지하(터널·layer<0)로 표시된 길인가 — 지상 도로 리본으로 그리지 않는다"""
+    try:
+        layer = float(tags.get("layer", "0"))
+    except ValueError:
+        layer = 0.0
+    return tags.get("tunnel") in ("yes", "building_passage", "culvert") or layer < 0
+
+
 def densify(line, step=8.0):
     """선을 step m 이하 간격으로 촘촘하게 (지형을 따라 휘게 하려고)"""
     out = []
@@ -156,6 +169,26 @@ def densify(line, step=8.0):
         n = max(1, int(math.dist(a, b) / step))
         out += [(a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n) for t in range(n)]
     return out + [line[-1]] if line else out
+
+
+def clip_convex(poly, tri):
+    """다각형 poly 를 반시계 삼각형 tri 안쪽으로 자른다 (Sutherland–Hodgman)"""
+    out = list(poly)
+    for k in range(3):
+        (ax, ay), (bx, by) = tri[k], tri[(k + 1) % 3]
+        side = lambda p: (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax)  # noqa: E731
+        src, out = out, []
+        for j in range(len(src)):
+            p, q = src[j], src[(j + 1) % len(src)]
+            sp, sq = side(p), side(q)
+            if sp >= 0:
+                out.append(p)
+            if (sp >= 0) != (sq >= 0):
+                w = sp / (sp - sq)
+                out.append((p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w))
+        if not out:
+            break
+    return out
 
 
 def point_in_poly(x, y, poly):
@@ -248,7 +281,7 @@ class MeshBuilder:
         self.prism(sq, z0, [z1] * 4, 0, 0)
 
     def ribbon(self, line, width, zfun, lift):
-        """선을 따라가는 띠 (도로·부두), 높이는 zfun(x, y) + lift"""
+        """선을 따라가는 띠 (부두), 높이는 zfun(x, y) + lift"""
         if len(line) < 2:
             return
         lv, rv = [], []
@@ -271,6 +304,44 @@ class MeshBuilder:
                 continue
             for lp, val in zip(f.loops, ((0, d[i] / 4), (0, d[i + 1] / 4), (width / 4, d[i + 1] / 4), (width / 4, d[i] / 4))):
                 lp[uvl].uv = val
+
+    def draped(self, line, width, terrain, lift):
+        """
+        지형 면에 붙는 띠 (도로·피트 레인). 각 구간 사각형을 지형 메시 삼각형(terrain.tris)으로 잘라,
+        조각마다 꼭짓점 높이를 그 삼각형 면 높이 + lift 로 둔다 → 조각이 지형 삼각형과 평행해 지형이 도로를 뚫지 않는다.
+        (예전: 폭 방향으로 평평한 띠를 8 m 마다 가운데 지면 높이에 맞춰, 지형 격자가 꺾이는 곳에서 지형이 솟았다)
+        """
+        if len(line) < 2:
+            return
+        uvl = self.bm.loops.layers.uv.verify()
+        ns = []
+        for i in range(len(line)):
+            a = line[max(i - 1, 0)]
+            b = line[min(i + 1, len(line) - 1)]
+            tx, ty = b[0] - a[0], b[1] - a[1]
+            L = math.hypot(tx, ty) or 1
+            ns.append((-ty / L * width / 2, tx / L * width / 2))
+        dist = 0.0
+        for i in range(len(line) - 1):
+            (x0, y0), (x1, y1) = line[i], line[i + 1]
+            (n0x, n0y), (n1x, n1y) = ns[i], ns[i + 1]
+            quad = [(x0 - n0x, y0 - n0y), (x1 - n1x, y1 - n1y), (x1 + n1x, y1 + n1y), (x0 + n0x, y0 + n0y)]
+            seg = math.dist(line[i], line[i + 1]) or 1e-9
+            ux, uy = (x1 - x0) / seg, (y1 - y0) / seg
+            for tri in terrain.tris_over(quad):
+                piece = clip_convex(quad, tri)
+                if len(piece) < 3 or abs(area(piece)) < 1e-4:
+                    continue
+                vs = [self.bm.verts.new((px, py, terrain.z_in(tri, px, py) + lift)) for px, py in piece]
+                try:
+                    f = self.bm.faces.new(vs)
+                except ValueError:
+                    continue
+                for lp, (px, py) in zip(f.loops, piece):
+                    along = dist + (px - x0) * ux + (py - y0) * uy
+                    across = (px - x0) * -uy + (py - y0) * ux + width / 2
+                    lp[uvl].uv = (across / 4, along / 4)
+            dist += seg
 
     def wall(self, line, height, thick, zfun):
         if len(line) < 2:
@@ -409,6 +480,38 @@ def build(track_id: str):
         i, j = math.floor((x - gx0) / g_step), math.floor((y - gy0) / g_step)
         cs = [ground(gx0 + (i + a) * g_step, gy0 + (j + b) * g_step) for a in (0, 1) for b in (0, 1)]
         return min([ground(x, y)] + cs)
+    class TerrainTris:
+        """
+        지형 메시(build_track.build_terrain)의 삼각형: 격자 칸 (i, j) 꼭짓점 a(i,j) b(i+1,j) c(i,j+1) d(i+1,j+1) 을
+        대각선 a–d 로 나눈 abd·adc. 내보낸 track GLB 에서 잰 결과 꺾인 칸 872개 모두 a–d 대각선이었다 (몬차 520개도 같음)
+        """
+        cache = {}
+
+        @classmethod
+        def node(cls, i, j):
+            k = (i, j)
+            if k not in cls.cache:
+                x, y = gx0 + i * g_step, gy0 + j * g_step
+                cls.cache[k] = (x, y, ground(x, y))
+            return cls.cache[k]
+
+        @classmethod
+        def tris_over(cls, poly):
+            xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+            for j in range(math.floor((min(ys) - gy0) / g_step), math.floor((max(ys) - gy0) / g_step) + 1):
+                for i in range(math.floor((min(xs) - gx0) / g_step), math.floor((max(xs) - gx0) / g_step) + 1):
+                    a, b, c, d = cls.node(i, j), cls.node(i + 1, j), cls.node(i, j + 1), cls.node(i + 1, j + 1)
+                    yield (a[:2], b[:2], d[:2], (a, b, d))
+                    yield (a[:2], d[:2], c[:2], (a, d, c))
+
+        @staticmethod
+        def z_in(tri, x, y):
+            (ax, ay, az), (bx, by, bz), (cx, cy, cz) = tri[3]
+            det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            wa = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / det
+            wb = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / det
+            return wa * az + wb * bz + (1 - wa - wb) * cz
+
     nxg, nyg, gx0, gy0, gs, _ = terr
     xmax, ymax = gx0 + (nxg - 1) * gs, gy0 + (nyg - 1) * gs
     inside_grid = lambda x, y: gx0 + 5 < x < xmax - 5 and gy0 + 5 < y < ymax - 5  # noqa: E731
@@ -471,7 +574,7 @@ def build(track_id: str):
             "art_stone", "art_bronze", "fountain_water", "crowns_pine", "flowers",
         )
     }
-    counts = {"buildings": 0, "grandstands": 0, "stand_roofs": 0, "roads": 0, "pit": 0, "trees_osm": 0, "trees_forest": 0, "walls": 0}
+    counts = {"buildings": 0, "grandstands": 0, "stand_roofs": 0, "roads": 0, "pit": 0, "trees_osm": 0, "trees_forest": 0, "walls": 0, "underground_skipped": 0}
     # 외벽 색 종류 (OSM 에 색 정보가 거의 없음 → 건물 번호로 골고루 섞는 연출, 가정)
     facade_kinds = ("buildings_light", "buildings_white") if track_id == "monza" else ("riv_ochre", "riv_salmon", "riv_yellow", "riv_cream", "buildings_white")
     rng = random.Random(42)  # 숲 나무 배치를 매번 같게
@@ -595,18 +698,24 @@ def build(track_id: str):
             line = [p for p in polyline(el, to_xy) if inside_grid(*p)]
             if len(line) < 2:
                 continue
-            line = densify(line)
-            for a, b in zip(line, line[1:]):
+            # 나무·조형물을 피하는 선은 예전 그대로 (8 m 간격, 지하 길 포함) — 도로 그리기만 바꾸고 소품 배치는 바꾸지 않는다
+            blk = densify(line)
+            for a, b in zip(blk, blk[1:]):
                 ob_add(ob_lines, (a, b), (a, b, 6.0 if hw == "raceway" else ROAD_WIDTH.get(hw, 0) / 2, hw in PEDESTRIAN_WAYS))
+            # 터널·지하 길은 지상에 그리지 않는다 (지형 속을 지나는 길이 지상 리본이 되어 지형과 겹쳤다)
+            if underground(t):
+                counts["underground_skipped"] += 1
+                continue
+            line = densify(line, ROAD_STEP)
             if hw == "raceway":
                 name = (t.get("name") or "").lower()
                 # 본 서킷과 겹치는 레이스 도로는 이미 서킷 모델에 있으므로 뺀다 (피트 레인은 항상 그림)
-                on_main = sum(track_dist(x, y) < 6 for x, y in line) / len(line) > 0.5
+                on_main = sum(track_dist(x, y) < 6 for x, y in blk) / len(blk) > 0.5
                 if any(k in name for k in PIT_NAMES) or not on_main:
-                    B["pit"].ribbon(line, 12.0 if not any(k in name for k in PIT_NAMES) else 10.0, ground, 0.06)
+                    B["pit"].draped(line, 12.0 if not any(k in name for k in PIT_NAMES) else 10.0, TerrainTris, 0.06)
                     counts["pit"] += 1
             elif hw in ROAD_WIDTH:
-                B["roads"].ribbon(line, ROAD_WIDTH[hw], ground, 0.04)
+                B["roads"].draped(line, ROAD_WIDTH[hw], TerrainTris, 0.04)
                 counts["roads"] += 1
             continue
         # ── 벽·울타리·생울타리 ──
@@ -820,7 +929,10 @@ def build(track_id: str):
         ("flowers", "Venue_Flower_Beds", mats["flowers"]),
     ):
         # 나무 잎은 부드러운 음영: 꼭짓점을 이웃 면과 나눠 써서 용량이 크게 줄고 둥근 잎처럼 보임
-        o = B[key].finish(name, mat, root, smooth=key.startswith("crowns"))
+        # 도로·피트는 지형 삼각형으로 잘린 조각이라, 같은 자리 꼭짓점을 합치고 부드러운 음영으로 꼭짓점을 나눠 쓴다 (용량 절약; 지형도 부드러운 음영)
+        if key in ("roads", "pit"):
+            bmesh.ops.remove_doubles(B[key].bm, verts=B[key].bm.verts, dist=1e-3)
+        o = B[key].finish(name, mat, root, smooth=key.startswith("crowns") or key in ("roads", "pit"))
         if o:
             objs.append(o)
     counts["trees_total"] = len(trees)

@@ -23,6 +23,7 @@ import { CIRCUITS, type CircuitId } from '../physics/circuits';
 import { cornerSpeed } from '../physics/corner';
 import { DEFAULT_MODEL, runSetup, type SetupResult } from '../physics/model';
 import { TrackMap } from './trackMap';
+import { dynKey, getDynamicLaps } from '../app/dynamicLaps';
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Legend, Tooltip, Filler);
 Chart.defaults.color = '#9aa1ad';
@@ -72,6 +73,7 @@ const vLines: Plugin<'line'> = {
 Chart.register(vLines);
 
 export function mountAnalysis(root: HTMLElement): void {
+  const dyn = getDynamicLaps();
   const st: State = { circuit: 'monza', elevation: true, a: 'base', b: 'high' };
   const opts = PRESETS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
   root.innerHTML = `
@@ -87,6 +89,7 @@ export function mountAnalysis(root: HTMLElement): void {
       <p class="muted" style="margin:10px 0 0">비교용 예시 셋업 3개 (실제 팀 셋업이 아닌 예시). 값을 직접 바꿔 보려면 위쪽 <b>셋업</b> 탭.</p>
     </section>
 
+    <p class="muted" id="an-basis" style="margin:0"></p>
     <section class="grid g-cards" id="an-stats"></section>
 
     <section class="grid g-2" style="margin-top:14px">
@@ -178,8 +181,28 @@ export function mountAnalysis(root: HTMLElement): void {
     const wing = getWing();
     const pa = PRESETS.find((p) => p.id === st.a)!;
     const pb = PRESETS.find((p) => p.id === st.b)!;
-    const A = runSetup(track, pa.setup, wing, DEFAULT_MODEL);
-    const B = runSetup(track, pb.setup, wing, DEFAULT_MODEL);
+    const fa = runSetup(track, pa.setup, wing, DEFAULT_MODEL);
+    const fb = runSetup(track, pb.setup, wing, DEFAULT_MODEL);
+    // 랩타임 기준: 셋업별 최소 시간 라인 (셋업·레이스 화면과 같은 워커·저장소).
+    // 다이나믹 라인은 고도 포함 트랙 기준이라 고저차를 끄면 고정 근사 라인으로 비교한다.
+    // A·B 둘 다 결과가 있을 때만 다이나믹끼리 비교 (기준을 섞지 않음). 에너지 표는 runSetup(고정 라인) 값.
+    const da = st.elevation ? dyn.status(st.circuit, pa.setup) : null;
+    const db = st.elevation ? dyn.status(st.circuit, pb.setup) : null;
+    if (st.elevation) {
+      dyn.request(st.circuit, pb.setup);
+      dyn.request(st.circuit, pa.setup);
+    }
+    const both = da?.kind === 'done' && db?.kind === 'done';
+    const A: SetupResult = both && da.kind === 'done' ? { ...fa, lap: da.result.lap } : fa;
+    const B: SetupResult = both && db.kind === 'done' ? { ...fb, lap: db.result.lap } : fb;
+    const pend = [da, db].filter((x) => x?.kind === 'pending').length;
+    $('an-basis').textContent = !st.elevation
+      ? '랩타임 기준: 고정 근사 라인 (고저차를 끄면 셋업별 최소 시간 라인을 계산하지 않음).'
+      : both
+        ? `랩타임 기준: 셋업별 최소 시간 라인 (근사, 정확한 최적해 아님) · 비교: 고정 근사 라인 A ${fmtLap(fa.lap.lapTime)} · B ${fmtLap(fb.lap.lapTime)} · 에너지 표는 고정 근사 라인 값.`
+        : [da, db].some((x) => x?.kind === 'error')
+          ? '셋업별 최소 시간 라인 계산 실패 → 고정 근사 라인 값으로 보여 줍니다.'
+          : `셋업별 최소 시간 라인 계산 중 (${pend}개 남음) → 그동안 고정 근사 라인 값으로 보여 줍니다.`;
     const ca = findCorners(A.lap);
     const cb = findCorners(B.lap);
     const s = (x: { frontWingDeg: number; rearWingDeg: number; diffuserDeg: number; rideHeightMm: number }) =>
@@ -187,7 +210,7 @@ export function mountAnalysis(root: HTMLElement): void {
     $('an-setups').innerHTML = `<span class="a">A</span> ${s(pa.setup)}<br><span class="b">B</span> ${s(pb.setup)}`;
 
     renderStats(A, B);
-    renderCharts(A, B, track.ds);
+    renderCharts(A, B, A.lap.track.ds);
     const vmin = Math.min(...A.lap.v);
     const vmax = Math.max(...A.lap.v);
     map.set(A.lap, ca, [vmin, vmax]);
@@ -329,5 +352,17 @@ export function mountAnalysis(root: HTMLElement): void {
   bind('an-a', 'a', (el) => el.value);
   bind('an-b', 'b', (el) => el.value);
   bind('an-elev', 'elevation', (el) => el.checked);
+  // 숨겨진 동안 끝난 다이나믹 결과를 다시 보일 때 반영
+  new MutationObserver(() => {
+    if (!root.hidden) render();
+  }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
+  dyn.subscribe((key) => {
+    if (root.hidden) return;
+    // 진행률 알림마다 그래프를 다시 그리지 않고, A·B 계산이 끝났을 때만 다시 그린다
+    for (const id of [st.a, st.b]) {
+      const p = PRESETS.find((x) => x.id === id)!;
+      if (key === dynKey(st.circuit, p.setup) && dyn.status(st.circuit, p.setup).kind !== 'pending') return render();
+    }
+  });
   render();
 }

@@ -1,0 +1,350 @@
+{
+ "target_s": 0.1,
+ "match_s": 3.0,
+ "note": "출력 음원은 ffmpeg atempo 로 만든 것. 브라우저 늘이기와 다름",
+ "monza": {
+  "mode": "segment",
+  "reason": "",
+  "lap_s": 81.34985097756702,
+  "out_len_s": 81.335,
+  "anchors": [
+   {
+    "sim": 0,
+    "rec": 4.787635006490952
+   },
+   {
+    "sim": 8,
+    "rec": 14.13
+   },
+   {
+    "sim": 26.26,
+    "rec": 33.41
+   },
+   {
+    "sim": 41.24,
+    "rec": 47.49
+   },
+   {
+    "sim": 54.58,
+    "rec": 60.39
+   },
+   {
+    "sim": 71.34,
+    "rec": 77.65
+   },
+   {
+    "sim": 81.34985097756702,
+    "rec": 89.33946017038305
+   }
+  ],
+  "segment_rates": [
+   1.1678,
+   1.0559,
+   0.9399,
+   0.967,
+   1.0298,
+   1.1678
+  ],
+  "transitions_sim_s": [
+   8,
+   26.26,
+   41.24,
+   54.58,
+   71.34
+  ],
+  "rows": [
+   {
+    "sim_s": 8,
+    "rec_src_s": 14.13,
+    "src_conf": 1.0,
+    "src_unc_s": 0.038,
+    "anchor": true,
+    "out_s": 8.01,
+    "residual_s": 0.01,
+    "xcorr": 0.962,
+    "ok": true,
+    "why": ""
+   },
+   {
+    "sim_s": 26.26,
+    "rec_src_s": 33.41,
+    "src_conf": 0.94,
+    "src_unc_s": 0.042,
+    "anchor": true,
+    "out_s": 26.265,
+    "residual_s": 0.005,
+    "xcorr": 0.982,
+    "ok": true,
+    "why": ""
+   },
+   {
+    "sim_s": 35.24,
+    "rec_src_s": 43.75,
+    "src_conf": 1.0,
+    "src_unc_s": 0.138,
+    "anchor": false,
+    "out_s": 37.261,
+    "residual_s": 2.021,
+    "xcorr": 0.989,
+    "ok": false,
+    "why": "짝 아님: 이 녹음 사건을 기준점으로 쓰면 구간 재생 속도가 한계(전체 비율의 0.75~1.33배) 밖이거나 신뢰도 < 0.6"
+   },
+   {
+    "sim_s": 41.24,
+    "rec_src_s": 47.49,
+    "src_conf": 0.69,
+    "src_unc_s": 0.078,
+    "anchor": true,
+    "out_s": 41.235,
+    "residual_s": -0.005,
+    "xcorr": 0.857,
+    "ok": true,
+    "why": ""
+   },
+   {
+    "sim_s": 54.58,
+    "rec_src_s": 60.39,
+    "src_conf": 1.0,
+    "src_unc_s": 0.122,
+    "anchor": true,
+    "out_s": 54.57,
+    "residual_s": -0.01,
+    "xcorr": 0.928,
+    "ok": false,
+    "why": "원본 사건 시각 불확실성 0.122 s > 0.1 s (음높이·음량 두 검출법 차이)"
+   },
+   {
+    "sim_s": 58.18,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 71.34,
+    "rec_src_s": 77.65,
+    "src_conf": 1.0,
+    "src_unc_s": 0.078,
+    "anchor": true,
+    "out_s": 71.33,
+    "residual_s": -0.01,
+    "xcorr": 0.96,
+    "ok": true,
+    "why": ""
+   }
+  ],
+  "abs_residual_all": {
+   "n": 6,
+   "median": 0.01,
+   "p95": 1.5182499999999999,
+   "max": 2.021
+  },
+  "abs_residual_anchor": {
+   "n": 5,
+   "median": 0.01,
+   "p95": 0.01,
+   "max": 0.01
+  },
+  "sim_events": 7,
+  "ok_events": 4,
+  "pitch_ratio_out_over_src": {
+   "n": 209,
+   "median": 1.0,
+   "p5": 1.0,
+   "p95": 1.0
+  },
+  "out_detected": [
+   7.89,
+   26.27,
+   37.25,
+   41.69,
+   54.79,
+   71.29
+  ]
+ },
+ "monaco": {
+  "mode": "linear",
+  "reason": "짝지은 제동 0개 < 3개 (시뮬레이션 제동 11개, 녹음 높은 신뢰도 제동 0개)",
+  "lap_s": 76.36312258093218,
+  "out_len_s": 76.351,
+  "anchors": [
+   {
+    "sim": 0,
+    "rec": 0
+   },
+   {
+    "sim": 76.36312258093218,
+    "rec": 75
+   }
+  ],
+  "segment_rates": [
+   0.9821
+  ],
+  "transitions_sim_s": [],
+  "rows": [
+   {
+    "sim_s": 3.22,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 8.44,
+    "rec_src_s": 6.53,
+    "src_conf": 0.21,
+    "src_unc_s": 0.322,
+    "anchor": false,
+    "out_s": 6.639,
+    "residual_s": -1.801,
+    "xcorr": 0.994,
+    "ok": false,
+    "why": "짝 아님: 이 녹음 사건을 기준점으로 쓰면 구간 재생 속도가 한계(전체 비율의 0.75~1.33배) 밖이거나 신뢰도 < 0.6"
+   },
+   {
+    "sim_s": 12.98,
+    "rec_src_s": 12.73,
+    "src_conf": 0.48,
+    "src_unc_s": 0.078,
+    "anchor": false,
+    "out_s": 12.951,
+    "residual_s": -0.029,
+    "xcorr": 0.997,
+    "ok": false,
+    "why": "짝 아님: 이 녹음 사건을 기준점으로 쓰면 구간 재생 속도가 한계(전체 비율의 0.75~1.33배) 밖이거나 신뢰도 < 0.6"
+   },
+   {
+    "sim_s": 16.36,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 26.26,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 34.18,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 38.22,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 48.2,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 52.92,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 61,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   },
+   {
+    "sim_s": 70.88,
+    "rec_src_s": null,
+    "src_conf": null,
+    "src_unc_s": null,
+    "anchor": false,
+    "out_s": null,
+    "residual_s": null,
+    "xcorr": null,
+    "ok": false,
+    "why": "대응 녹음 사건 없음 (매핑 후 ±3.0 s 안에 제동 후보 없음)"
+   }
+  ],
+  "abs_residual_all": {
+   "n": 2,
+   "median": 0.9149999999999999,
+   "p95": 1.7124,
+   "max": 1.801
+  },
+  "abs_residual_anchor": {
+   "n": 0,
+   "median": null,
+   "p95": null,
+   "max": null
+  },
+  "sim_events": 11,
+  "ok_events": 0,
+  "pitch_ratio_out_over_src": {
+   "n": 23,
+   "median": 1.0,
+   "p5": 1.0,
+   "p95": 1.0
+  },
+  "out_detected": [
+   6.63,
+   12.95,
+   37.03,
+   42.29
+  ]
+ }
+}

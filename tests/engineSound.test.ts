@@ -46,12 +46,13 @@ describe('온보드 녹음 층', () => {
 
 describe('온보드 녹음 동기화 판단 (목표 위치·재생 속도는 시간 정렬이 줌)', () => {
   const base = { want: 30, rate: 1.1, ended: false, duration: 95, current: 30, seeking: false, seekableEnd: 95, running: true };
-  it('1 s 안이면 탐색 없이 재생 속도로 따라잡고(±5 %), 넘으면 탐색 (진행 슬라이더 이동·재개)', () => {
-    const ahead = onboardDecision({ ...base, current: 30.5 });
+  it('0.3 s 안이면 탐색 없이 재생 속도로 따라잡고(±10 %), 넘으면 탐색 (진행 슬라이더 이동·재개)', () => {
+    const ahead = onboardDecision({ ...base, current: 30.25 });
     expect(ahead).toMatchObject({ play: true, seek: false });
     expect(ahead.rate).toBeLessThan(base.rate);
-    expect(ahead.rate).toBeGreaterThanOrEqual(base.rate * 0.95 - 1e-9);
-    expect(onboardDecision({ ...base, current: 29.9 }).rate).toBeGreaterThan(base.rate);
+    expect(ahead.rate).toBeGreaterThanOrEqual(base.rate * 0.9 - 1e-9);
+    expect(onboardDecision({ ...base, current: 29.95 }).rate).toBeCloseTo(base.rate * 1.05, 9);
+    expect(onboardDecision({ ...base, current: 30.5 })).toMatchObject({ play: true, seek: true, want: 30 });
     expect(onboardDecision({ ...base, current: 10 })).toMatchObject({ play: true, seek: true, want: 30 });
   });
   it('일시정지(running=false) 면 재생하지 않고, 재개하면 어긋난 만큼 다시 맞춘다', () => {

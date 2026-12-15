@@ -53,6 +53,15 @@ describe('온보드 녹음 시간 정렬', () => {
     expect(al.pairs.map((p) => p.sim)).not.toContain(20);
     monotone(al, T);
   });
+  it('위치 허용폭(±몇 초)이 없다: 녹음 앞에 긴 구간이 있어도 순서·구간 속도만 맞으면 짝짓고, 한 칸 밀린 짝보다 바른 짝을 고른다', () => {
+    const sim = [10, 25, 45, 60, 75];
+    const lead = 12; // 녹음 앞 12 s 는 출발선 전
+    const D2 = T * 1.0 + lead + 3;
+    const rec = sim.map((s) => ({ t: s + lead, conf: 1 }));
+    const al = alignOnboard(sim, rec, T, D2);
+    expect(al.mode).toBe('segment');
+    expect(al.pairs.map((p) => [p.sim, p.rec])).toEqual(sim.map((s) => [s, s + lead]));
+  });
   it('셋업·서킷이 바뀌면 그 랩의 제동 시각으로 정렬이 달라진다 (실제 랩 결과)', () => {
     const tr = getTrack('monza', true);
     const lapA = runSetup(tr, DEFAULT_SETUP, getWing(), DEFAULT_MODEL).lap;

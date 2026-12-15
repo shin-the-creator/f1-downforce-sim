@@ -12,11 +12,14 @@ import { alignOnboard, mapTime, simBrakeTimes, type Alignment, type RecBrake } f
 /** 값이 따라가는 시간 상수 (s, 가정값: 프레임마다 튀지 않게) */
 const SMOOTH_S = 0.05;
 
-/** 이보다 크게 어긋나면 위치를 옮긴다 (s, 가정값: 슬라이더 이동·재개·서킷 전환 같은 큰 점프) */
-export const ONBOARD_RESYNC_S = 1.0;
-/** 그보다 작은 어긋남은 재생 속도를 조금 바꿔 따라잡는다: 보정 = −어긋남 × 이득, 최대 ±5 % (가정값, 음높이 유지라 티 나지 않을 범위) */
-export const DRIFT_GAIN = 0.2;
-export const DRIFT_MAX = 0.05;
+/** 이보다 크게 어긋나면 위치를 옮긴다 (s, 가정값: 목표 0.1 s 의 3배. 슬라이더 이동·재개·서킷 전환·긴 프레임 멈춤) */
+export const ONBOARD_RESYNC_S = 0.3;
+/**
+ * 그보다 작은 어긋남은 재생 속도를 조금 바꿔 따라잡는다: 보정 = −어긋남(s) × 이득(/s), 최대 ±10 %.
+ * 이득 1 이면 어긋남이 약 1 s 시간 상수로 줄어든다 (가정값, 음높이 유지라 속도 10 % 는 음높이가 바뀌지 않음 — 듣기 확인 안 함).
+ */
+export const DRIFT_GAIN = 1.0;
+export const DRIFT_MAX = 0.1;
 /** 녹음 재생 속도 허용 범위 (가정값: 음높이 유지 늘이기가 어색해지는 범위 밖이면 녹음은 끔) */
 export const ONBOARD_RATE_MIN = 0.5;
 export const ONBOARD_RATE_MAX = 2.5;
@@ -145,7 +148,7 @@ export class EngineSound {
 
   /**
    * 시뮬레이션 시각에 녹음을 맞춘다: 위치·재생 속도는 시간 정렬 대응표 조회 (계산은 랩·녹음이 바뀔 때 한 번).
-   * 1 s 넘게 어긋나면(슬라이더 이동·재개·서킷 전환) 음량을 잠깐 내리고 위치를 옮기고, 작은 어긋남은 재생 속도를 ±5 % 안에서 바꿔 따라잡는다.
+   * 0.3 s 넘게 어긋나면(슬라이더 이동·재개·서킷 전환) 음량을 잠깐 내리고 위치를 옮기고, 작은 어긋남은 재생 속도를 ±10 % 안에서 바꿔 따라잡는다.
    */
   syncOnboard(simTime: number): void {
     const a = this.onboard;
@@ -173,6 +176,14 @@ export class EngineSound {
     } else g.setTargetAtTime(1, now, SMOOTH_S);
     if (Math.abs(a.playbackRate - d.rate) > 0.005) a.playbackRate = d.rate;
     if (a.paused) void a.play().catch(() => undefined);
+  }
+
+  /** 검증용: 시뮬레이션 시각 simT 의 목표 녹음 위치와 지금 녹음 위치 */
+  probe(simT: number): { want: number; cur: number; rate: number; seeking: boolean } | null {
+    const a = this.onboard;
+    const al = this.alignment;
+    if (!a || !al) return null;
+    return { want: mapTime(al, simT).rec, cur: a.currentTime, rate: a.playbackRate, seeking: a.seeking };
   }
 
   /** 재생 시작·멈춤 (멈추면 오디오 처리도 멈춘다) */

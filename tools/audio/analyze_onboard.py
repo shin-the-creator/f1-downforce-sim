@@ -18,6 +18,9 @@ PLATEAU_REL = 0.06 # 평탄 판정: 창 안 음높이 상대 표준편차 상한
 DROP = 0.30        # 제동 판정: 1.0 s 안 음높이 하강 비율 하한 (가정값)
 DROP_WIN = 1.0
 GAP = 3.0          # 제동 후보 사이 최소 간격 (s, 가정값)
+RMS_WIN = 0.04     # 시각 보정용 짧은 음량 창 (s, 가정값)
+RMS_DIFF = 0.1     # 음량 하강을 재는 간격 (s, 가정값)
+REFINE = 0.3       # 음높이 기준 제동 시각과 음량 하강 시각이 이보다 멀면 시각을 믿지 않는다 (s, 가정값)
 
 
 def load(path):
@@ -43,6 +46,22 @@ def features(x):
     return t, ps, np.array(rms)
 
 
+def short_rms(x):
+    """HOP 간격, RMS_WIN 창 음량 (dB). 중앙값 평활이 없어 시각이 음높이보다 덜 번진다"""
+    hop, w = int(HOP * SR), int(RMS_WIN * SR)
+    r = np.array([20 * np.log10(np.sqrt(np.mean(x[i:i + w] ** 2)) + 1e-9) for i in range(0, len(x) - w, hop)])
+    return np.arange(len(r)) * HOP + RMS_WIN / 2, r
+
+
+def refine(tr, r, tb):
+    """음높이 기준 제동 시각 tb 주변 ±REFINE 에서 RMS_DIFF 동안 음량이 가장 크게 떨어지는 시각 (스로틀을 놓는 순간 후보)"""
+    k = int(RMS_DIFF / HOP)
+    m = np.where((tr > tb - REFINE - RMS_DIFF) & (tr < tb + REFINE))[0]
+    d = r[m + k] - r[m]
+    i = int(np.argmin(d))
+    return float(tr[m[i]] + RMS_DIFF / 2), float(d[i])
+
+
 def plateaus(t, p):
     n = int(PLATEAU_MIN / HOP)
     hi = np.percentile(p, 55)
@@ -64,7 +83,7 @@ def plateaus(t, p):
     return out
 
 
-def brakes(t, p, plats):
+def brakes(t, p, plats, tr=None, r=None):
     """
     제동 후보 = 직선 고회전 평탄(PLATEAU_MIN 이상)이 끝나고 DROP_WIN 안에 음높이가 DROP 이상 떨어지는 시각.
     평탄 없이 떨어지는 것은 가속 중 변속(업시프트)과 구분하기 어려워 쓰지 않는다.
@@ -82,7 +101,17 @@ def brakes(t, p, plats):
         drop = 1 - float(p[i:i + m].min()) / max(base, 1)
         if drop < DROP:
             continue
-        out.append({'t': round(float(t[i]), 3), 'drop': round(drop, 3), 'plateau_s': round(b - a, 2), 'conf': round(min(1.0, (b - a) / 4.0), 2)})
+        conf = min(1.0, (b - a) / 4.0)
+        tp = float(t[i])
+        e = {'t': round(tp, 3), 't_pitch': round(tp, 3), 'drop': round(drop, 3), 'plateau_s': round(b - a, 2)}
+        if tr is not None:
+            # 시각 보정: 음량 하강 시각. 두 방법 차이 = 시각 불확실성. REFINE 경계에 걸리면(못 찾음) 신뢰도 절반 (가정값)
+            tq, dq = refine(tr, r, tp)
+            e.update({'t': round(tq, 3), 't_rms': round(tq, 3), 'rms_drop_db': round(dq, 1), 'unc': round(abs(tq - tp), 3)})
+            if abs(tq - tp) >= REFINE - HOP:
+                conf *= 0.5
+        e['conf'] = round(conf, 2)
+        out.append(e)
     return out
 
 
@@ -105,17 +134,18 @@ def main():
         x = load(path)
         t, p, r = features(x)
         pl = plateaus(t, p)
-        br = brakes(t, p, pl)
+        tr, rr = short_rms(x)
+        br = brakes(t, p, pl, tr, rr)
         ac = accels(t, p, br)
         step = int(0.1 / HOP)  # 그래프용 0.1 s 간격 축소본
         out = {
             'file': path.split('/')[-1], 'duration': round(len(x) / SR, 3), 'hop_s': HOP,
-            'params': {'band_hz': BAND, 'plateau_min_s': PLATEAU_MIN, 'plateau_rel_std': PLATEAU_REL, 'drop': DROP, 'drop_win_s': DROP_WIN, 'gap_s': GAP, 'note': '모두 가정값'},
+            'params': {'band_hz': BAND, 'plateau_min_s': PLATEAU_MIN, 'plateau_rel_std': PLATEAU_REL, 'drop': DROP, 'drop_win_s': DROP_WIN, 'gap_s': GAP, 'rms_win_s': RMS_WIN, 'rms_diff_s': RMS_DIFF, 'refine_s': REFINE, 'note': '모두 가정값'},
             'plateaus': [[round(a, 2), round(b, 2)] for a, b in pl], 'brakes': br, 'accels': ac,
             'pitch_01s': [round(float(v)) for v in p[::step]], 'rms_01s': [round(float(v), 1) for v in r[::step]],
         }
         json.dump(out, open(f'public/audio/onboard_{c}.json', 'w'), ensure_ascii=False)
-        res[c] = (len(pl), [(b['t'], b['conf']) for b in br])
+        res[c] = (len(pl), [(b['t'], b['conf'], b.get('unc')) for b in br])
     for c, v in res.items():
         print(c, '평탄', v[0], '제동 후보', v[1])
 

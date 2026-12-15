@@ -377,6 +377,12 @@ export function mountRace(root: HTMLElement): void {
             return lap ? sampleLap(lap, time) : null;
           },
           sound: () => sound.state,
+          // 지금 순간의 시뮬레이션 시각(마지막 프레임 + 그 뒤 흐른 실제 시간)으로 녹음 위치 오차를 잰다
+          probe: () => {
+            const simNow = playing && lap ? Math.min(time + (performance.now() - last) / 1000, lapDuration(lap)) : time;
+            const p = sound.probe(simNow);
+            return p ? { simNow, ...p, err: p.cur - p.want } : null;
+          },
           state: () => ({
             playing,
             time,

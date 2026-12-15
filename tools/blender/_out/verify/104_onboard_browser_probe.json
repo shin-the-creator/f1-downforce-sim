@@ -1,0 +1,2152 @@
+{
+ "ui": {
+  "speedSelect": false,
+  "text": false
+ },
+ "circuits": {
+  "monza": [
+   {
+    "label": "시작",
+    "at": 0,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 3,
+     "median": 0.092,
+     "p95": 0.6158,
+     "max": 0.674,
+     "within01": 2,
+     "seeks": 1,
+     "fps": 2.2,
+     "rate": [
+      1,
+      1.285
+     ]
+    },
+    "settled": {
+     "n": 3,
+     "median": 0.092,
+     "p95": 0.6158,
+     "max": 0.674,
+     "within01": 2,
+     "seeks": 1,
+     "fps": 2.2,
+     "rate": [
+      1,
+      1.285
+     ]
+    },
+    "samples": [
+     {
+      "t": 1853,
+      "simNow": 2.643,
+      "want": 7.992,
+      "cur": 0,
+      "err": -7.992,
+      "rate": 1,
+      "seeking": false,
+      "seeks": 0,
+      "paused": true,
+      "frames": 9
+     },
+     {
+      "t": 2807,
+      "simNow": 3.396,
+      "want": 8.754,
+      "cur": 8.08,
+      "err": -0.674,
+      "rate": 1.168,
+      "seeking": false,
+      "seeks": 1,
+      "paused": false,
+      "frames": 11
+     },
+     {
+      "t": 3251,
+      "simNow": 3.391,
+      "want": 8.748,
+      "cur": 8.656,
+      "err": -0.092,
+      "rate": 1.285,
+      "seeking": false,
+      "seeks": 1,
+      "paused": false,
+      "frames": 12
+     },
+     {
+      "t": 3686,
+      "simNow": 3.825,
+      "want": 9.255,
+      "cur": 9.204,
+      "err": -0.05,
+      "rate": 1.261,
+      "seeking": false,
+      "seeks": 1,
+      "paused": false,
+      "frames": 13
+     }
+    ]
+   },
+   {
+    "label": "코너 진입 T1 제동 (기준점 전환)",
+    "at": 8,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 8,
+     "median": 0.014499999999999999,
+     "p95": 0.029450000000000007,
+     "max": 0.034,
+     "within01": 8,
+     "seeks": 1,
+     "fps": 2.3,
+     "rate": [
+      1.026,
+      1.201
+     ]
+    },
+    "settled": {
+     "n": 6,
+     "median": 0.011,
+     "p95": 0.017499999999999998,
+     "max": 0.018,
+     "within01": 6,
+     "seeks": 1,
+     "fps": 2.3,
+     "rate": [
+      1.026,
+      1.201
+     ]
+    },
+    "samples": [
+     {
+      "t": 3,
+      "simNow": 6.025,
+      "want": 11.824,
+      "cur": 14.174,
+      "err": 2.35,
+      "rate": 1.158,
+      "seeking": false,
+      "seeks": 1,
+      "paused": true,
+      "frames": 23
+     },
+     {
+      "t": 493,
+      "simNow": 6.514,
+      "want": 12.394,
+      "cur": 12.36,
+      "err": -0.034,
+      "rate": 1.168,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 24
+     },
+     {
+      "t": 987,
+      "simNow": 7.007,
+      "want": 12.971,
+      "cur": 12.95,
+      "err": -0.021,
+      "rate": 1.201,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 25
+     },
+     {
+      "t": 1444,
+      "simNow": 7.466,
+      "want": 13.506,
+      "cur": 13.489,
+      "err": -0.018,
+      "rate": 1.172,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 26
+     },
+     {
+      "t": 1859,
+      "simNow": 7.881,
+      "want": 13.991,
+      "cur": 13.982,
+      "err": -0.009,
+      "rate": 1.18,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 27
+     },
+     {
+      "t": 2260,
+      "simNow": 8.281,
+      "want": 14.427,
+      "cur": 14.44,
+      "err": 0.013,
+      "rate": 1.169,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 28
+     },
+     {
+      "t": 2656,
+      "simNow": 8.678,
+      "want": 14.845,
+      "cur": 14.848,
+      "err": 0.003,
+      "rate": 1.026,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 29
+     },
+     {
+      "t": 3080,
+      "simNow": 9.101,
+      "want": 15.293,
+      "cur": 15.285,
+      "err": -0.007,
+      "rate": 1.04,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 30
+     },
+     {
+      "t": 3470,
+      "simNow": 9.491,
+      "want": 15.704,
+      "cur": 15.688,
+      "err": -0.016,
+      "rate": 1.032,
+      "seeking": false,
+      "seeks": 2,
+      "paused": false,
+      "frames": 31
+     }
+    ]
+   },
+   {
+    "label": "코너 탈출 T1 최저속",
+    "at": 10.92,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 9,
+     "median": 0.02,
+     "p95": 0.0304,
+     "max": 0.032,
+     "within01": 9,
+     "seeks": 1,
+     "fps": 2.4,
+     "rate": [
+      1.045,
+      1.078
+     ]
+    },
+    "settled": {
+     "n": 7,
+     "median": 0.02,
+     "p95": 0.0274,
+     "max": 0.028,
+     "within01": 7,
+     "seeks": 1,
+     "fps": 2.4,
+     "rate": [
+      1.045,
+      1.078
+     ]
+    },
+    "samples": [
+     {
+      "t": 2,
+      "simNow": 8.953,
+      "want": 15.136,
+      "cur": 19.864,
+      "err": 4.728,
+      "rate": 1.047,
+      "seeking": false,
+      "seeks": 2,
+      "paused": true,
+      "frames": 41
+     },
+     {
+      "t": 385,
+      "simNow": 9.333,
+      "want": 15.538,
+      "cur": 15.506,
+      "err": -0.032,
+      "rate": 1.056,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 42
+     },
+     {
+      "t": 755,
+      "simNow": 9.706,
+      "want": 15.931,
+      "cur": 15.911,
+      "err": -0.02,
+      "rate": 1.078,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 43
+     },
+     {
+      "t": 1135,
+      "simNow": 10.086,
+      "want": 16.332,
+      "cur": 16.306,
+      "err": -0.026,
+      "rate": 1.056,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 44
+     },
+     {
+      "t": 1531,
+      "simNow": 10.482,
+      "want": 16.75,
+      "cur": 16.735,
+      "err": -0.016,
+      "rate": 1.069,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 45
+     },
+     {
+      "t": 1957,
+      "simNow": 10.907,
+      "want": 17.2,
+      "cur": 17.181,
+      "err": -0.019,
+      "rate": 1.063,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 46
+     },
+     {
+      "t": 2425,
+      "simNow": 11.376,
+      "want": 17.695,
+      "cur": 17.672,
+      "err": -0.023,
+      "rate": 1.045,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 47
+     },
+     {
+      "t": 2909,
+      "simNow": 11.86,
+      "want": 18.206,
+      "cur": 18.178,
+      "err": -0.028,
+      "rate": 1.055,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 48
+     },
+     {
+      "t": 3358,
+      "simNow": 12.308,
+      "want": 18.679,
+      "cur": 18.659,
+      "err": -0.02,
+      "rate": 1.07,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 49
+     },
+     {
+      "t": 3784,
+      "simNow": 12.735,
+      "want": 19.13,
+      "cur": 19.117,
+      "err": -0.013,
+      "rate": 1.063,
+      "seeking": false,
+      "seeks": 3,
+      "paused": false,
+      "frames": 50
+     }
+    ]
+   },
+   {
+    "label": "직선 가속",
+    "at": 16,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 9,
+     "median": 0.022,
+     "p95": 0.0264,
+     "max": 0.028,
+     "within01": 9,
+     "seeks": 1,
+     "fps": 2.6,
+     "rate": [
+      1.049,
+      1.072
+     ]
+    },
+    "settled": {
+     "n": 7,
+     "median": 0.021,
+     "p95": 0.0237,
+     "max": 0.024,
+     "within01": 7,
+     "seeks": 1,
+     "fps": 2.6,
+     "rate": [
+      1.049,
+      1.072
+     ]
+    },
+    "samples": [
+     {
+      "t": 1,
+      "simNow": 13.996,
+      "want": 20.461,
+      "cur": 22.775,
+      "err": 2.315,
+      "rate": 1.049,
+      "seeking": false,
+      "seeks": 3,
+      "paused": true,
+      "frames": 60
+     },
+     {
+      "t": 385,
+      "simNow": 14.376,
+      "want": 20.862,
+      "cur": 20.834,
+      "err": -0.028,
+      "rate": 1.056,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 61
+     },
+     {
+      "t": 756,
+      "simNow": 14.751,
+      "want": 21.258,
+      "cur": 21.236,
+      "err": -0.022,
+      "rate": 1.072,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 62
+     },
+     {
+      "t": 1124,
+      "simNow": 15.117,
+      "want": 21.645,
+      "cur": 21.623,
+      "err": -0.022,
+      "rate": 1.054,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 63
+     },
+     {
+      "t": 1499,
+      "simNow": 15.493,
+      "want": 22.042,
+      "cur": 22.019,
+      "err": -0.023,
+      "rate": 1.054,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 64
+     },
+     {
+      "t": 1821,
+      "simNow": 15.815,
+      "want": 22.382,
+      "cur": 22.358,
+      "err": -0.024,
+      "rate": 1.054,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 65
+     },
+     {
+      "t": 2254,
+      "simNow": 16.248,
+      "want": 22.839,
+      "cur": 22.818,
+      "err": -0.021,
+      "rate": 1.062,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 66
+     },
+     {
+      "t": 2635,
+      "simNow": 16.629,
+      "want": 23.241,
+      "cur": 23.222,
+      "err": -0.019,
+      "rate": 1.062,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 67
+     },
+     {
+      "t": 3053,
+      "simNow": 17.046,
+      "want": 23.682,
+      "cur": 23.665,
+      "err": -0.016,
+      "rate": 1.062,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 68
+     },
+     {
+      "t": 3460,
+      "simNow": 17.443,
+      "want": 24.101,
+      "cur": 24.084,
+      "err": -0.017,
+      "rate": 1.055,
+      "seeking": false,
+      "seeks": 4,
+      "paused": false,
+      "frames": 69
+     }
+    ]
+   },
+   {
+    "label": "코너 진입 제동 26.26 (기준점 전환)",
+    "at": 26.26,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 8,
+     "median": 0.013,
+     "p95": 0.020300000000000002,
+     "max": 0.021,
+     "within01": 8,
+     "seeks": 0,
+     "fps": 2.6,
+     "rate": [
+      0.912,
+      1.069
+     ]
+    },
+    "settled": {
+     "n": 7,
+     "median": 0.013,
+     "p95": 0.0178,
+     "max": 0.019,
+     "within01": 7,
+     "seeks": 0,
+     "fps": 2.6,
+     "rate": [
+      0.912,
+      1.069
+     ]
+    },
+    "samples": [
+     {
+      "t": 363,
+      "simNow": 24.602,
+      "want": 31.66,
+      "cur": 31.282,
+      "err": -0.377,
+      "rate": 1.056,
+      "seeking": true,
+      "seeks": 5,
+      "paused": false,
+      "frames": 80
+     },
+     {
+      "t": 704,
+      "simNow": 24.947,
+      "want": 32.024,
+      "cur": 32.003,
+      "err": -0.021,
+      "rate": 1.069,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 81
+     },
+     {
+      "t": 1040,
+      "simNow": 25.284,
+      "want": 32.38,
+      "cur": 32.364,
+      "err": -0.015,
+      "rate": 1.064,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 82
+     },
+     {
+      "t": 1421,
+      "simNow": 25.666,
+      "want": 32.782,
+      "cur": 32.769,
+      "err": -0.013,
+      "rate": 1.064,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 83
+     },
+     {
+      "t": 1800,
+      "simNow": 26.044,
+      "want": 33.181,
+      "cur": 33.163,
+      "err": -0.019,
+      "rate": 1.064,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 84
+     },
+     {
+      "t": 2253,
+      "simNow": 26.496,
+      "want": 33.632,
+      "cur": 33.644,
+      "err": 0.012,
+      "rate": 1.047,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 85
+     },
+     {
+      "t": 2702,
+      "simNow": 26.945,
+      "want": 34.054,
+      "cur": 34.052,
+      "err": -0.002,
+      "rate": 0.912,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 86
+     },
+     {
+      "t": 3081,
+      "simNow": 27.325,
+      "want": 34.411,
+      "cur": 34.401,
+      "err": -0.01,
+      "rate": 0.918,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 87
+     },
+     {
+      "t": 3453,
+      "simNow": 27.697,
+      "want": 34.761,
+      "cur": 34.748,
+      "err": -0.013,
+      "rate": 0.938,
+      "seeking": false,
+      "seeks": 5,
+      "paused": false,
+      "frames": 88
+     }
+    ]
+   },
+   {
+    "label": "코너 진입 41.24 (기준점 전환)",
+    "at": 41.24,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 10,
+     "median": 0.020499999999999997,
+     "p95": 0.05320000000000002,
+     "max": 0.064,
+     "within01": 10,
+     "seeks": 1,
+     "fps": 2.7,
+     "rate": [
+      0.94,
+      0.997
+     ]
+    },
+    "settled": {
+     "n": 8,
+     "median": 0.0175,
+     "p95": 0.02925,
+     "max": 0.031,
+     "within01": 8,
+     "seeks": 1,
+     "fps": 2.7,
+     "rate": [
+      0.94,
+      0.997
+     ]
+    },
+    "samples": [
+     {
+      "t": 2,
+      "simNow": 39.217,
+      "want": 45.588,
+      "cur": 37.992,
+      "err": -7.597,
+      "rate": 0.94,
+      "seeking": false,
+      "seeks": 5,
+      "paused": true,
+      "frames": 98
+     },
+     {
+      "t": 390,
+      "simNow": 39.605,
+      "want": 45.953,
+      "cur": 45.889,
+      "err": -0.064,
+      "rate": 0.94,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 99
+     },
+     {
+      "t": 790,
+      "simNow": 40.005,
+      "want": 46.329,
+      "cur": 46.289,
+      "err": -0.04,
+      "rate": 0.997,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 100
+     },
+     {
+      "t": 1132,
+      "simNow": 40.347,
+      "want": 46.651,
+      "cur": 46.62,
+      "err": -0.031,
+      "rate": 0.974,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 101
+     },
+     {
+      "t": 1473,
+      "simNow": 40.688,
+      "want": 46.971,
+      "cur": 46.945,
+      "err": -0.026,
+      "rate": 0.958,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 102
+     },
+     {
+      "t": 1822,
+      "simNow": 41.037,
+      "want": 47.299,
+      "cur": 47.28,
+      "err": -0.019,
+      "rate": 0.958,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 103
+     },
+     {
+      "t": 2138,
+      "simNow": 41.352,
+      "want": 47.599,
+      "cur": 47.577,
+      "err": -0.022,
+      "rate": 0.958,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 104
+     },
+     {
+      "t": 2496,
+      "simNow": 41.711,
+      "want": 47.945,
+      "cur": 47.929,
+      "err": -0.016,
+      "rate": 0.977,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 105
+     },
+     {
+      "t": 2861,
+      "simNow": 42.076,
+      "want": 48.298,
+      "cur": 48.291,
+      "err": -0.008,
+      "rate": 0.977,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 106
+     },
+     {
+      "t": 3252,
+      "simNow": 42.468,
+      "want": 48.677,
+      "cur": 48.663,
+      "err": -0.014,
+      "rate": 0.957,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 107
+     },
+     {
+      "t": 3650,
+      "simNow": 42.865,
+      "want": 49.061,
+      "cur": 49.049,
+      "err": -0.012,
+      "rate": 0.964,
+      "seeking": false,
+      "seeks": 6,
+      "paused": false,
+      "frames": 108
+     }
+    ]
+   },
+   {
+    "label": "50 %",
+    "at": 40.68,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 8,
+     "median": 0.034,
+     "p95": 0.3142000000000001,
+     "max": 0.436,
+     "within01": 7,
+     "seeks": 2,
+     "fps": 2.2,
+     "rate": [
+      0.94,
+      1.015
+     ]
+    },
+    "settled": {
+     "n": 6,
+     "median": 0.032,
+     "p95": 0.05,
+     "max": 0.055,
+     "within01": 6,
+     "seeks": 2,
+     "fps": 2.2,
+     "rate": [
+      0.94,
+      1.015
+     ]
+    },
+    "samples": [
+     {
+      "t": 1,
+      "simNow": 38.644,
+      "want": 45.05,
+      "cur": 53.265,
+      "err": 8.215,
+      "rate": 0.958,
+      "seeking": false,
+      "seeks": 6,
+      "paused": true,
+      "frames": 118
+     },
+     {
+      "t": 475,
+      "simNow": 39.116,
+      "want": 45.494,
+      "cur": 45.058,
+      "err": -0.436,
+      "rate": 0.94,
+      "seeking": false,
+      "seeks": 7,
+      "paused": false,
+      "frames": 119
+     },
+     {
+      "t": 913,
+      "simNow": 39.556,
+      "want": 45.907,
+      "cur": 45.819,
+      "err": -0.088,
+      "rate": 0.94,
+      "seeking": false,
+      "seeks": 8,
+      "paused": false,
+      "frames": 120
+     },
+     {
+      "t": 1336,
+      "simNow": 39.978,
+      "want": 46.304,
+      "cur": 46.249,
+      "err": -0.055,
+      "rate": 1.015,
+      "seeking": false,
+      "seeks": 8,
+      "paused": false,
+      "frames": 121
+     },
+     {
+      "t": 1750,
+      "simNow": 40.393,
+      "want": 46.694,
+      "cur": 46.663,
+      "err": -0.031,
+      "rate": 0.977,
+      "seeking": false,
+      "seeks": 8,
+      "paused": false,
+      "frames": 122
+     },
+     {
+      "t": 2137,
+      "simNow": 40.78,
+      "want": 47.057,
+      "cur": 47.025,
+      "err": -0.033,
+      "rate": 0.961,
+      "seeking": false,
+      "seeks": 8,
+      "paused": false,
+      "frames": 123
+     },
+     {
+      "t": 2594,
+      "simNow": 41.237,
+      "want": 47.487,
+      "cur": 47.456,
+      "err": -0.031,
+      "rate": 0.945,
+      "seeking": false,
+      "seeks": 8,
+      "paused": false,
+      "frames": 124
+     },
+     {
+      "t": 3086,
+      "simNow": 41.728,
+      "want": 47.962,
+      "cur": 47.927,
+      "err": -0.035,
+      "rate": 0.958,
+      "seeking": false,
+      "seeks": 8,
+      "paused": false,
+      "frames": 125
+     },
+     {
+      "t": 3586,
+      "simNow": 42.228,
+      "want": 48.445,
+      "cur": 48.42,
+      "err": -0.025,
+      "rate": 0.985,
+      "seeking": false,
+      "seeks": 8,
+      "paused": false,
+      "frames": 126
+     }
+    ]
+   },
+   {
+    "label": "코너 진입 71.34 (기준점 전환)",
+    "at": 71.34,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 10,
+     "median": 0.035500000000000004,
+     "p95": 0.07155000000000002,
+     "max": 0.081,
+     "within01": 10,
+     "seeks": 1,
+     "fps": 2.9,
+     "rate": [
+      0.918,
+      1.208
+     ]
+    },
+    "settled": {
+     "n": 8,
+     "median": 0.032,
+     "p95": 0.04495,
+     "max": 0.046,
+     "within01": 8,
+     "seeks": 1,
+     "fps": 2.9,
+     "rate": [
+      0.918,
+      1.208
+     ]
+    },
+    "samples": [
+     {
+      "t": 2,
+      "simNow": 69.314,
+      "want": 75.564,
+      "cur": 52.771,
+      "err": -22.793,
+      "rate": 0.918,
+      "seeking": false,
+      "seeks": 8,
+      "paused": true,
+      "frames": 136
+     },
+     {
+      "t": 406,
+      "simNow": 69.714,
+      "want": 75.976,
+      "cur": 75.895,
+      "err": -0.081,
+      "rate": 1.03,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 137
+     },
+     {
+      "t": 790,
+      "simNow": 70.101,
+      "want": 76.374,
+      "cur": 76.314,
+      "err": -0.06,
+      "rate": 1.099,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 138
+     },
+     {
+      "t": 1165,
+      "simNow": 70.476,
+      "want": 76.761,
+      "cur": 76.717,
+      "err": -0.043,
+      "rate": 1.062,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 139
+     },
+     {
+      "t": 1491,
+      "simNow": 70.801,
+      "want": 77.095,
+      "cur": 77.057,
+      "err": -0.038,
+      "rate": 1.062,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 140
+     },
+     {
+      "t": 1818,
+      "simNow": 71.129,
+      "want": 77.433,
+      "cur": 77.4,
+      "err": -0.033,
+      "rate": 1.04,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 141
+     },
+     {
+      "t": 2165,
+      "simNow": 71.477,
+      "want": 77.81,
+      "cur": 77.764,
+      "err": -0.046,
+      "rate": 1.04,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 142
+     },
+     {
+      "t": 2474,
+      "simNow": 71.785,
+      "want": 78.17,
+      "cur": 78.143,
+      "err": -0.027,
+      "rate": 1.208,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 143
+     },
+     {
+      "t": 2838,
+      "simNow": 72.15,
+      "want": 78.596,
+      "cur": 78.565,
+      "err": -0.031,
+      "rate": 1.175,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 144
+     },
+     {
+      "t": 3138,
+      "simNow": 72.45,
+      "want": 78.946,
+      "cur": 78.916,
+      "err": -0.03,
+      "rate": 1.17,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 145
+     },
+     {
+      "t": 3442,
+      "simNow": 72.754,
+      "want": 79.301,
+      "cur": 79.278,
+      "err": -0.023,
+      "rate": 1.17,
+      "seeking": false,
+      "seeks": 9,
+      "paused": false,
+      "frames": 146
+     }
+    ]
+   },
+   {
+    "label": "랩 끝",
+    "at": 81.35,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 5,
+     "median": 0.026,
+     "p95": 0.2712,
+     "max": 0.33,
+     "within01": 4,
+     "seeks": 1,
+     "fps": 1.7,
+     "rate": [
+      1.161,
+      1.178
+     ]
+    },
+    "settled": {
+     "n": 3,
+     "median": 0.024,
+     "p95": 0.2994,
+     "max": 0.33,
+     "within01": 2,
+     "seeks": 1,
+     "fps": 1.7,
+     "rate": [
+      1.161,
+      1.178
+     ]
+    },
+    "samples": [
+     {
+      "t": 1,
+      "simNow": 79.32,
+      "want": 86.969,
+      "cur": 82.622,
+      "err": -4.346,
+      "rate": 1.168,
+      "seeking": false,
+      "seeks": 9,
+      "paused": true,
+      "frames": 156
+     },
+     {
+      "t": 537,
+      "simNow": 79.852,
+      "want": 87.59,
+      "cur": 87.555,
+      "err": -0.036,
+      "rate": 1.168,
+      "seeking": false,
+      "seeks": 10,
+      "paused": false,
+      "frames": 157
+     },
+     {
+      "t": 969,
+      "simNow": 80.271,
+      "want": 88.079,
+      "cur": 88.053,
+      "err": -0.026,
+      "rate": 1.161,
+      "seeking": false,
+      "seeks": 10,
+      "paused": false,
+      "frames": 158
+     },
+     {
+      "t": 1451,
+      "simNow": 80.752,
+      "want": 88.641,
+      "cur": 88.626,
+      "err": -0.015,
+      "rate": 1.169,
+      "seeking": false,
+      "seeks": 10,
+      "paused": false,
+      "frames": 159
+     },
+     {
+      "t": 1879,
+      "simNow": 81.18,
+      "want": 89.142,
+      "cur": 89.117,
+      "err": -0.024,
+      "rate": 1.169,
+      "seeking": false,
+      "seeks": 10,
+      "paused": false,
+      "frames": 160
+     },
+     {
+      "t": 2342,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": false,
+      "frames": 161
+     },
+     {
+      "t": 2765,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 2850,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 2934,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 3017,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 3102,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 3185,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 3269,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 3353,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     },
+     {
+      "t": 3437,
+      "simNow": 81.35,
+      "want": 89.339,
+      "cur": 89.669,
+      "err": 0.33,
+      "rate": 1.178,
+      "seeking": false,
+      "seeks": 10,
+      "paused": true,
+      "frames": 162
+     }
+    ]
+   }
+  ],
+  "monaco": [
+   {
+    "label": "시작",
+    "at": 0,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 6,
+     "median": 0.046,
+     "p95": 0.19274999999999998,
+     "max": 0.209,
+     "within01": 4,
+     "seeks": 0,
+     "fps": 1.7,
+     "rate": [
+      0.884,
+      1.01
+     ]
+    },
+    "settled": {
+     "n": 5,
+     "median": 0.057,
+     "p95": 0.19599999999999998,
+     "max": 0.209,
+     "within01": 3,
+     "seeks": 0,
+     "fps": 1.7,
+     "rate": [
+      0.884,
+      1.01
+     ]
+    },
+    "samples": [
+     {
+      "t": 3,
+      "simNow": 0.005,
+      "want": 0.005,
+      "cur": 0,
+      "err": -0.005,
+      "rate": 1,
+      "seeking": false,
+      "seeks": 11,
+      "paused": true,
+      "frames": 175
+     },
+     {
+      "t": 511,
+      "simNow": 0.514,
+      "want": 0.505,
+      "cur": 0.47,
+      "err": -0.035,
+      "rate": 0.989,
+      "seeking": false,
+      "seeks": 11,
+      "paused": false,
+      "frames": 176
+     },
+     {
+      "t": 1008,
+      "simNow": 1.011,
+      "want": 0.993,
+      "cur": 0.965,
+      "err": -0.028,
+      "rate": 1.01,
+      "seeking": false,
+      "seeks": 11,
+      "paused": false,
+      "frames": 177
+     },
+     {
+      "t": 1673,
+      "simNow": 1.674,
+      "want": 1.644,
+      "cur": 1.621,
+      "err": -0.023,
+      "rate": 0.976,
+      "seeking": false,
+      "seeks": 11,
+      "paused": false,
+      "frames": 178
+     },
+     {
+      "t": 2312,
+      "simNow": 2.166,
+      "want": 2.127,
+      "cur": 2.183,
+      "err": 0.057,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 11,
+      "paused": false,
+      "frames": 179
+     },
+     {
+      "t": 2953,
+      "simNow": 2.655,
+      "want": 2.608,
+      "cur": 2.752,
+      "err": 0.144,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 11,
+      "paused": false,
+      "frames": 180
+     },
+     {
+      "t": 3622,
+      "simNow": 3.192,
+      "want": 3.135,
+      "cur": 3.344,
+      "err": 0.209,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 11,
+      "paused": false,
+      "frames": 181
+     }
+    ]
+   },
+   {
+    "label": "코너 진입 제동 12.98",
+    "at": 12.98,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 5,
+     "median": 0.047,
+     "p95": 0.11299999999999999,
+     "max": 0.124,
+     "within01": 4,
+     "seeks": 3,
+     "fps": 1.4,
+     "rate": [
+      0.884,
+      0.982
+     ]
+    },
+    "settled": {
+     "n": 4,
+     "median": 0.058,
+     "p95": 0.11575,
+     "max": 0.124,
+     "within01": 3,
+     "seeks": 3,
+     "fps": 1.4,
+     "rate": [
+      0.884,
+      0.982
+     ]
+    },
+    "samples": [
+     {
+      "t": 2,
+      "simNow": 11,
+      "want": 10.804,
+      "cur": 7.564,
+      "err": -3.24,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 14,
+      "paused": true,
+      "frames": 191
+     },
+     {
+      "t": 700,
+      "simNow": 11.698,
+      "want": 11.489,
+      "cur": 11.448,
+      "err": -0.041,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 15,
+      "paused": false,
+      "frames": 192
+     },
+     {
+      "t": 1438,
+      "simNow": 12.251,
+      "want": 12.032,
+      "cur": 12.101,
+      "err": 0.069,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 15,
+      "paused": false,
+      "frames": 193
+     },
+     {
+      "t": 2176,
+      "simNow": 12.757,
+      "want": 12.529,
+      "cur": 12.482,
+      "err": -0.047,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 16,
+      "paused": false,
+      "frames": 194
+     },
+     {
+      "t": 2920,
+      "simNow": 13.248,
+      "want": 13.012,
+      "cur": 13.136,
+      "err": 0.124,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 16,
+      "paused": false,
+      "frames": 195
+     },
+     {
+      "t": 3521,
+      "simNow": 13.619,
+      "want": 13.376,
+      "cur": 13.33,
+      "err": -0.046,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 17,
+      "paused": false,
+      "frames": 196
+     }
+    ]
+   },
+   {
+    "label": "코너 탈출 최저속 14.8",
+    "at": 14.8,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 7,
+     "median": 0.018,
+     "p95": 0.22370000000000004,
+     "max": 0.269,
+     "within01": 5,
+     "seeks": 1,
+     "fps": 1.9,
+     "rate": [
+      0.92,
+      1.08
+     ]
+    },
+    "settled": {
+     "n": 6,
+     "median": 0.0175,
+     "p95": 0.09475,
+     "max": 0.118,
+     "within01": 5,
+     "seeks": 1,
+     "fps": 1.9,
+     "rate": [
+      0.92,
+      1.08
+     ]
+    },
+    "samples": [
+     {
+      "t": 4,
+      "simNow": 12.837,
+      "want": 12.608,
+      "cur": 17.542,
+      "err": 4.934,
+      "rate": 0.971,
+      "seeking": false,
+      "seeks": 17,
+      "paused": true,
+      "frames": 206
+     },
+     {
+      "t": 600,
+      "simNow": 13.432,
+      "want": 13.192,
+      "cur": 12.923,
+      "err": -0.269,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 18,
+      "paused": false,
+      "frames": 207
+     },
+     {
+      "t": 1222,
+      "simNow": 13.972,
+      "want": 13.722,
+      "cur": 13.604,
+      "err": -0.118,
+      "rate": 1.08,
+      "seeking": false,
+      "seeks": 18,
+      "paused": false,
+      "frames": 208
+     },
+     {
+      "t": 1701,
+      "simNow": 14.333,
+      "want": 14.078,
+      "cur": 14.059,
+      "err": -0.018,
+      "rate": 0.969,
+      "seeking": false,
+      "seeks": 18,
+      "paused": false,
+      "frames": 209
+     },
+     {
+      "t": 2239,
+      "simNow": 14.872,
+      "want": 14.606,
+      "cur": 14.59,
+      "err": -0.017,
+      "rate": 0.984,
+      "seeking": false,
+      "seeks": 18,
+      "paused": false,
+      "frames": 210
+     },
+     {
+      "t": 2777,
+      "simNow": 15.376,
+      "want": 15.102,
+      "cur": 15.099,
+      "err": -0.003,
+      "rate": 0.945,
+      "seeking": false,
+      "seeks": 18,
+      "paused": false,
+      "frames": 211
+     },
+     {
+      "t": 3220,
+      "simNow": 15.768,
+      "want": 15.487,
+      "cur": 15.512,
+      "err": 0.025,
+      "rate": 0.92,
+      "seeking": false,
+      "seeks": 18,
+      "paused": false,
+      "frames": 212
+     },
+     {
+      "t": 3658,
+      "simNow": 16.206,
+      "want": 15.916,
+      "cur": 15.919,
+      "err": 0.002,
+      "rate": 0.944,
+      "seeking": false,
+      "seeks": 18,
+      "paused": false,
+      "frames": 213
+     }
+    ]
+   },
+   {
+    "label": "직선 가속",
+    "at": 22,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 6,
+     "median": 0.028999999999999998,
+     "p95": 0.040999999999999995,
+     "max": 0.043,
+     "within01": 6,
+     "seeks": 1,
+     "fps": 1.8,
+     "rate": [
+      0.884,
+      0.982
+     ]
+    },
+    "settled": {
+     "n": 5,
+     "median": 0.03,
+     "p95": 0.0414,
+     "max": 0.043,
+     "within01": 5,
+     "seeks": 1,
+     "fps": 1.8,
+     "rate": [
+      0.884,
+      0.982
+     ]
+    },
+    "samples": [
+     {
+      "t": 2,
+      "simNow": 20.011,
+      "want": 19.654,
+      "cur": 20.269,
+      "err": 0.615,
+      "rate": 0.901,
+      "seeking": false,
+      "seeks": 18,
+      "paused": true,
+      "frames": 223
+     },
+     {
+      "t": 614,
+      "simNow": 20.621,
+      "want": 20.253,
+      "cur": 20.225,
+      "err": -0.028,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 19,
+      "paused": false,
+      "frames": 224
+     },
+     {
+      "t": 1151,
+      "simNow": 21.059,
+      "want": 20.684,
+      "cur": 20.713,
+      "err": 0.03,
+      "rate": 0.908,
+      "seeking": false,
+      "seeks": 19,
+      "paused": false,
+      "frames": 225
+     },
+     {
+      "t": 1737,
+      "simNow": 21.612,
+      "want": 21.226,
+      "cur": 21.24,
+      "err": 0.014,
+      "rate": 0.908,
+      "seeking": false,
+      "seeks": 19,
+      "paused": false,
+      "frames": 226
+     },
+     {
+      "t": 2259,
+      "simNow": 22.05,
+      "want": 21.656,
+      "cur": 21.699,
+      "err": 0.043,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 19,
+      "paused": false,
+      "frames": 227
+     },
+     {
+      "t": 2821,
+      "simNow": 22.579,
+      "want": 22.176,
+      "cur": 22.211,
+      "err": 0.035,
+      "rate": 0.898,
+      "seeking": false,
+      "seeks": 19,
+      "paused": false,
+      "frames": 228
+     },
+     {
+      "t": 3426,
+      "simNow": 23.134,
+      "want": 22.721,
+      "cur": 22.741,
+      "err": 0.02,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 19,
+      "paused": false,
+      "frames": 229
+     }
+    ]
+   },
+   {
+    "label": "50 %",
+    "at": 38.18,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 6,
+     "median": 0.0945,
+     "p95": 0.09925,
+     "max": 0.1,
+     "within01": 6,
+     "seeks": 1,
+     "fps": 1.5,
+     "rate": [
+      0.884,
+      0.982
+     ]
+    },
+    "settled": {
+     "n": 5,
+     "median": 0.094,
+     "p95": 0.0966,
+     "max": 0.097,
+     "within01": 5,
+     "seeks": 1,
+     "fps": 1.5,
+     "rate": [
+      0.884,
+      0.982
+     ]
+    },
+    "samples": [
+     {
+      "t": 3,
+      "simNow": 36.202,
+      "want": 35.555,
+      "cur": 27.225,
+      "err": -8.33,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 22,
+      "paused": true,
+      "frames": 239
+     },
+     {
+      "t": 600,
+      "simNow": 36.798,
+      "want": 36.141,
+      "cur": 36.041,
+      "err": -0.1,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 23,
+      "paused": false,
+      "frames": 240
+     },
+     {
+      "t": 1240,
+      "simNow": 37.356,
+      "want": 36.689,
+      "cur": 36.68,
+      "err": -0.009,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 23,
+      "paused": false,
+      "frames": 241
+     },
+     {
+      "t": 1826,
+      "simNow": 37.808,
+      "want": 37.133,
+      "cur": 37.19,
+      "err": 0.057,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 23,
+      "paused": false,
+      "frames": 242
+     },
+     {
+      "t": 2389,
+      "simNow": 38.271,
+      "want": 37.588,
+      "cur": 37.685,
+      "err": 0.097,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 23,
+      "paused": false,
+      "frames": 243
+     },
+     {
+      "t": 2982,
+      "simNow": 38.814,
+      "want": 38.121,
+      "cur": 38.215,
+      "err": 0.095,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 23,
+      "paused": false,
+      "frames": 244
+     },
+     {
+      "t": 3991,
+      "simNow": 39.724,
+      "want": 39.015,
+      "cur": 39.108,
+      "err": 0.094,
+      "rate": 0.884,
+      "seeking": false,
+      "seeks": 23,
+      "paused": false,
+      "frames": 245
+     }
+    ]
+   },
+   {
+    "label": "랩 끝",
+    "at": 76.36,
+    "settledAfter_ms": 1000,
+    "all": {
+     "n": 4,
+     "median": 0.007,
+     "p95": 0.06325,
+     "max": 0.073,
+     "within01": 4,
+     "seeks": 1,
+     "fps": 1.4,
+     "rate": [
+      0.952,
+      0.982
+     ]
+    },
+    "settled": {
+     "n": 3,
+     "median": 0.006,
+     "p95": 0.0078,
+     "max": 0.008,
+     "within01": 3,
+     "seeks": 1,
+     "fps": 1.4,
+     "rate": [
+      0.952,
+      0.982
+     ]
+    },
+    "samples": [
+     {
+      "t": 2,
+      "simNow": 74.383,
+      "want": 73.055,
+      "cur": 42.964,
+      "err": -30.09,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 26,
+      "paused": true,
+      "frames": 255
+     },
+     {
+      "t": 577,
+      "simNow": 74.957,
+      "want": 73.619,
+      "cur": 73.546,
+      "err": -0.073,
+      "rate": 0.982,
+      "seeking": false,
+      "seeks": 27,
+      "paused": false,
+      "frames": 256
+     },
+     {
+      "t": 1108,
+      "simNow": 75.422,
+      "want": 74.076,
+      "cur": 74.071,
+      "err": -0.005,
+      "rate": 0.974,
+      "seeking": false,
+      "seeks": 27,
+      "paused": false,
+      "frames": 257
+     },
+     {
+      "t": 1633,
+      "simNow": 75.929,
+      "want": 74.574,
+      "cur": 74.567,
+      "err": -0.006,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": false,
+      "frames": 258
+     },
+     {
+      "t": 2226,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 74.992,
+      "err": -0.008,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": false,
+      "frames": 259
+     },
+     {
+      "t": 2827,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 2911,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 2995,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 3078,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 3162,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 3247,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 3331,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 3415,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     },
+     {
+      "t": 3499,
+      "simNow": 76.363,
+      "want": 75,
+      "cur": 75,
+      "err": 0,
+      "rate": 0.952,
+      "seeking": false,
+      "seeks": 27,
+      "paused": true,
+      "frames": 260
+     }
+    ]
+   }
+  ]
+ },
+ "errs": []
+}

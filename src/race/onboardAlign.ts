@@ -4,6 +4,10 @@
  *  - 녹음: tools/audio/analyze_onboard.py 가 미리 찾은 제동 후보 (직선 고회전 평탄 끝 + 음높이 하강, 신뢰도 포함).
  *  - 두 제동 목록을 시간 순서대로 짝지어(순서 뒤집힘 없음) 기준점을 만들고, 기준점 사이는 직선으로 잇는다.
  *    → 녹음 위치 = map(시뮬레이션 시각), 재생 속도 = 그 구간 기울기 (단조 증가, 역행 없음).
+ *  - 짝 판정에 '전체 비율 위치에서 몇 초 이내' 같은 위치 허용폭은 쓰지 않는다.
+ *    짝 사이 구간 재생 속도(음높이 유지 늘이기 정도)와 녹음 범위만 제약하고, 순서를 지키며 짝 수 최대 → 속도 편차 최소를 고른다.
+ *  - 짝지은 기준점에서는 매핑 후 출력 시각 = 시뮬레이션 시각이다 (구성상 0). 실제 출력 오차는 tools/audio/eval_alignment.py 가
+ *    매핑을 적용해 만든 출력 음원에서 사건을 다시 찾아 잰다.
  *  - 짝이 MIN_PAIRS 보다 적으면 기존 전체 녹음 매핑(녹음 길이 / 랩타임 비율 한 개)으로 돌아간다.
  * 모든 임계값은 가정값이다 (녹음·랩 결과를 보고 정함, 측정 근거 아님).
  */
@@ -18,8 +22,6 @@ export const SIM_STRAIGHT_A = -2;
 export const SIM_STRAIGHT_S = 1.5;
 /** 정렬에 쓰는 녹음 제동 후보의 최소 신뢰도 (가정값) */
 export const MIN_CONF = 0.6;
-/** 짝 허용 범위: 전체 비율 매핑 위치와의 차이 (s, 가정값) */
-export const PAIR_TOL_S = 8;
 /** 구간 재생 속도 허용 범위 (전체 비율 대비 배수, 가정값: 음높이 유지 늘이기를 최소로) */
 export const RATE_REL_MIN = 0.75;
 export const RATE_REL_MAX = 1.33;
@@ -84,23 +86,28 @@ export function alignOnboard(sim: number[], recAll: RecBrake[], lapTime: number,
     const r = (b.rec - a.rec) / (b.sim - a.sim) / ratio;
     return r >= RATE_REL_MIN && r <= RATE_REL_MAX;
   };
-  // 후보 짝 (허용 범위 안)
+  // 후보 짝: 모든 조합. 첫 짝·마지막 짝은 양 끝을 전체 비율로 늘였을 때 녹음 범위 [0, 길이] 안이어야 한다
   const cand: Anchor[] = [];
-  for (const s of sim) for (const r of rec) if (Math.abs(r - s * ratio) <= PAIR_TOL_S) cand.push({ sim: s, rec: r });
+  for (const s of sim) for (const r of rec) cand.push({ sim: s, rec: r });
+  const headOk = (a: Anchor): boolean => a.rec - a.sim * ratio >= 0;
+  const tailOk = (a: Anchor): boolean => a.rec + (lapTime - a.sim) * ratio <= duration;
   cand.sort((a, b) => a.sim - b.sim || a.rec - b.rec);
   // 동적 계획법: best[i] = 시작점에서 cand[i] 까지 짝 수 최대·차이 합 최소
   const n = cand.length;
   const cnt = new Array<number>(n).fill(-1);
   const cost = new Array<number>(n).fill(Infinity);
   const prev = new Array<number>(n).fill(-1);
-  const dev = (a: Anchor): number => Math.abs(a.rec - a.sim * ratio);
+  // 비용 = 짝 사이 구간 재생 속도의 전체 비율 대비 |log| 합 (늘이기를 적게)
+  const segCost = (a: Anchor, b: Anchor): number => Math.abs(Math.log((b.rec - a.rec) / (b.sim - a.sim) / ratio));
   for (let i = 0; i < n; i++) {
-    cnt[i] = 1;
-    cost[i] = dev(cand[i]);
+    if (headOk(cand[i])) {
+      cnt[i] = 1;
+      cost[i] = 0;
+    }
     for (let j = 0; j < i; j++) {
       if (cnt[j] < 0 || !okRate(cand[j], cand[i])) continue;
       const c = cnt[j] + 1;
-      const e = cost[j] + dev(cand[i]);
+      const e = cost[j] + segCost(cand[j], cand[i]);
       if (c > cnt[i] || (c === cnt[i] && e < cost[i])) {
         cnt[i] = c;
         cost[i] = e;
@@ -110,7 +117,7 @@ export function alignOnboard(sim: number[], recAll: RecBrake[], lapTime: number,
   }
   let best = -1;
   for (let i = 0; i < n; i++) {
-    if (cnt[i] < 0) continue;
+    if (cnt[i] < 0 || !tailOk(cand[i])) continue;
     if (best < 0 || cnt[i] > cnt[best] || (cnt[i] === cnt[best] && cost[i] < cost[best])) best = i;
   }
   if (best < 0 || cnt[best] < MIN_PAIRS) {

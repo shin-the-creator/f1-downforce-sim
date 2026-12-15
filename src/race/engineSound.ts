@@ -1,6 +1,6 @@
 /**
  * 레이스 3D 효과음 (Web Audio API 로 합성, 오디오 파일 없음).
- *  - 외부 음원 파일을 쓰지 않으므로 라이선스·재배포 문제와 내려받기 요청이 없다.
+ *  - 합성 엔진음은 파일이 없다. 그 위에 서킷별 온보드 녹음 층(사용자 제공 파일, 권리 미확인 — docs/audio.md)을 더한다.
  *  - 실제 F1 차량·팀 고유 소리를 흉내 내지 않은 일반적인 가상 엔진음이다.
  *  - 엔진음: 톱니파 + 사각파 → 저역 통과 필터 → 음량. 노드는 처음 한 번만 만들고,
  *    매 프레임에는 setTargetAtTime 으로 주파수·음량 값만 바꾼다 (새 노드·버퍼 없음).
@@ -35,6 +35,13 @@ export class EngineSound {
   private volume = 0.5;
   private muted = false;
   private running = false;
+  /** 온보드 녹음 층 (사용자 제공 파일, docs/audio.md). 첫 클릭 뒤에만 만들고 불러온다 */
+  private onboard: HTMLAudioElement | null = null;
+  private onboardUrl: string | null = null;
+  private onboardGain: GainNode | null = null;
+  /** 녹음 길이에 맞춘 재생 속도가 이 범위를 벗어나면 녹음은 끄고 합성음만 (가정값: 음높이 유지 늘이기가 어색해지는 범위) */
+  static readonly ONBOARD_RATE_MIN = 0.5;
+  static readonly ONBOARD_RATE_MAX = 2.5;
 
   constructor(private makeCtx: () => AudioContext | null = () => {
     const C = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: Ctor }).webkitAudioContext) as Ctor | undefined;
@@ -70,7 +77,51 @@ export class EngineSound {
       o.start();
       this.osc.push(o);
     }
+    this.onboardGain = ctx.createGain();
+    this.onboardGain.gain.value = 0;
+    this.onboardGain.connect(this.master);
+    this.loadOnboard();
     void ctx.suspend(); // 재생을 시작할 때까지 처리 멈춤
+  }
+
+  /** 서킷별 온보드 녹음 주소 (null = 없음). 오디오를 만든 뒤에만 실제로 불러온다 */
+  setOnboard(url: string | null): void {
+    if (url === this.onboardUrl) return;
+    this.onboardUrl = url;
+    this.loadOnboard();
+  }
+
+  private loadOnboard(): void {
+    if (!this.ctx || !this.onboardGain || typeof Audio === 'undefined') return;
+    if (!this.onboard) {
+      this.onboard = new Audio();
+      this.onboard.preload = 'auto';
+      this.onboard.preservesPitch = true; // 재생 속도를 바꿔도 음높이 유지
+      this.ctx.createMediaElementSource(this.onboard).connect(this.onboardGain);
+    }
+    this.onboard.pause();
+    if (this.onboardUrl) this.onboard.src = this.onboardUrl;
+    else this.onboard.removeAttribute('src');
+  }
+
+  /**
+   * 녹음을 랩 진행률에 맞춘다: 녹음 한 바퀴를 랩 한 바퀴에 대응 (위치 = 진행률 × 녹음 길이).
+   * 재생 속도 = 배속 × 녹음 길이 / 랩타임. 1.5 s 넘게 어긋나면 위치를 다시 맞춘다 (가정값).
+   */
+  syncOnboard(progress: number, speedMul: number, lapTime: number): void {
+    const a = this.onboard;
+    if (!a || !this.ctx || !this.onboardGain || !this.onboardUrl || !isFinite(a.duration) || a.duration <= 0) return;
+    const rate = (speedMul * a.duration) / Math.max(lapTime, 1);
+    const ok = this.running && rate >= EngineSound.ONBOARD_RATE_MIN && rate <= EngineSound.ONBOARD_RATE_MAX && progress < 1;
+    this.onboardGain.gain.setTargetAtTime(ok ? 1 : 0, this.ctx.currentTime, SMOOTH_S);
+    if (!ok) {
+      if (!a.paused) a.pause();
+      return;
+    }
+    const want = progress * a.duration;
+    if (Math.abs(a.currentTime - want) > 1.5) a.currentTime = want;
+    if (Math.abs(a.playbackRate - rate) > 0.01) a.playbackRate = rate;
+    if (a.paused) void a.play().catch(() => undefined);
   }
 
   /** 재생 시작·멈춤 (멈추면 오디오 처리도 멈춘다) */
@@ -82,6 +133,7 @@ export class EngineSound {
       this.engGain.gain.setTargetAtTime(1, this.ctx.currentTime, SMOOTH_S);
     } else {
       this.engGain.gain.setTargetAtTime(0, this.ctx.currentTime, SMOOTH_S);
+      this.onboard?.pause();
       const c = this.ctx;
       setTimeout(() => {
         if (!this.running) void c.suspend();
@@ -134,7 +186,7 @@ export class EngineSound {
   }
 
   /** 검증용 */
-  get state(): { created: boolean; ctxState: string; running: boolean; muted: boolean; volume: number; freq: number; nodes: number } {
+  get state(): { created: boolean; ctxState: string; running: boolean; muted: boolean; volume: number; freq: number; nodes: number; onboard: { src: string | null; paused: boolean; t: number; rate: number } | null } {
     return {
       created: !!this.ctx,
       ctxState: this.ctx?.state ?? 'none',
@@ -142,6 +194,7 @@ export class EngineSound {
       muted: this.muted,
       volume: this.volume,
       freq: this.osc[0]?.frequency.value ?? 0,
+      onboard: this.onboard ? { src: this.onboardUrl, paused: this.onboard.paused, t: this.onboard.currentTime, rate: this.onboard.playbackRate } : null,
       nodes: this.osc.length,
     };
   }

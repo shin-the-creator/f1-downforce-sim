@@ -68,7 +68,7 @@ export function mountRace(root: HTMLElement): void {
       <details class="more">
         <summary>도움말·보조 정보</summary>
         <p class="muted">조작: 스페이스 = 재생/일시정지, F = 전체 화면 (입력 칸에 커서가 있으면 동작하지 않음). 마우스 오른쪽 버튼을 누른 채 끌면 차 둘레를 돌려 보고, 휠로 확대·축소합니다 (카메라 버튼을 누르면 자동 카메라로 돌아감). 터치: 한 손가락 회전, 두 손가락 확대·축소.</p>
-        <p class="muted">효과음은 재생 버튼을 누른 뒤에만 나옵니다 (파일 없이 브라우저에서 합성한 가상 엔진음, 실제 차량 소리 아님).</p>
+        <p class="muted">소리는 재생 버튼을 누른 뒤에만 나옵니다: 속도에 따라 바뀌는 합성 엔진음 + 서킷별 실제 온보드 녹음 (사용자 제공, 랩 진행에 대략 맞춰 재생하며 시뮬레이션 속도와 정확히 일치하지 않음. 배속이 커서 녹음 재생 속도가 2.5배를 넘으면 녹음은 꺼짐).</p>
         <p class="muted">오른쪽 위 미니맵: 흰 선 = 지금 주행선, 화살표 = 차 위치·진행 방향, 차 앞 400 m 를 실시간 색으로 표시 (가이드와 같은 규칙).</p>
         <label class="muted" style="display:block"><input type="checkbox" id="race-guide" checked /> 주행 가이드 표시
           (차 앞 도로의 띠, 지금 주행선을 따라감 · 실시간 색: <span style="color:#34d17a">■</span> 지금 속도로 통과 가능
@@ -210,7 +210,10 @@ export function mountRace(root: HTMLElement): void {
     }
     raceMap.map.draw(sm.distance);
     viewer.showSample(sm, followDt);
-    if (playing) sound.setSpeed(sm.v, lap.maxSpeed);
+    if (playing) {
+      sound.setSpeed(sm.v, lap.maxSpeed);
+      sound.syncOnboard(sm.progress, Number(speedSel.value), lapDuration(lap));
+    }
     const T = lapDuration(lap);
     $('race-stat').textContent =
       `${CIRCUITS[circuit].name} · 시간 ${sm.time.toFixed(2)} s / ${T.toFixed(2)} s · ` +
@@ -249,6 +252,7 @@ export function mountRace(root: HTMLElement): void {
 
   const show = async (id: CircuitId): Promise<void> => {
     circuit = id;
+    sound.setOnboard(`${import.meta.env.BASE_URL}audio/onboard_${id}.mp3`); // 서킷별 온보드 녹음 (docs/audio.md)
     setPlaying(false);
     root.querySelectorAll<HTMLButtonElement>('[data-race-circuit]').forEach((b) => b.classList.toggle('active', b.dataset.raceCircuit === id));
     if (!viewer) return;

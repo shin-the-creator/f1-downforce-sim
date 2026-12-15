@@ -49,3 +49,13 @@ describe('엔진음', () => {
     expect(s.state.muted).toBe(true);
   });
 });
+
+describe('온보드 녹음 층', () => {
+  it('사용자 입력 전에는 녹음을 만들거나 불러오지 않는다', () => {
+    const s = new EngineSound(() => fakeCtx().ctx);
+    s.setOnboard('/audio/onboard_monza.mp3');
+    s.syncOnboard(0.5, 1, 80);
+    expect(s.state.created).toBe(false);
+    expect(s.state.onboard).toBeNull();
+  });
+});

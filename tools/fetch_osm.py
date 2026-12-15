@@ -46,6 +46,9 @@ QUERY = """
   way["water"]({b});
   way["waterway"]({b});
   node["natural"="tree"]({b});
+  node["tourism"="artwork"]({b});
+  node["historic"~"memorial|monument|statue"]({b});
+  node["amenity"="fountain"]({b});
 );
 out geom;
 """

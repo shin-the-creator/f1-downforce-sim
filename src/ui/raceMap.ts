@@ -4,9 +4,11 @@
  * - 흰 선: 지금 재생 중인 주행선 (셋업별 최소 시간 라인 또는 고정 근사 라인)
  * - 차 앞 AHEAD_M 구간: 3D 주행 가이드와 같은 실시간 색 (src/race/guide.ts 의 brakeKind)
  *     초록 = 지금 속도로 통과 가능, 노랑 = 감속 준비, 빨강 = 지금 제동 필요 (빠를수록 더 멀리서부터 빨강)
- * - 점: 차 위치
+ * - 화살표: 차 위치와 진행 방향
+ * 레이스 3D 화면 오른쪽 위에 겹쳐 놓는 미니맵으로 쓴다 (좌표 변환은 minimapTransform.ts)
  */
 import { brakeKind, maxDecel, pointAtDistance, speedAt } from '../race/guide';
+import { boundsOf, canvasAngle, fitTransform, poseAt, toCanvas } from './minimapTransform';
 import type { LapResult } from '../physics/lapsim';
 
 /** 색을 칠할 차 앞 거리 (m), 칸 간격 (m). 가정값 */
@@ -32,15 +34,14 @@ export class RaceMap {
   }
 
   private px(x: number, y: number): [number, number] {
-    return [this.tf.ox + x * this.tf.s, this.tf.oy - y * this.tf.s];
+    return toCanvas(this.tf, x, y);
   }
 
   private drawBase(w: number, h: number, dpr: number): void {
     const tr = this.lap!.track;
-    const minX = Math.min(...tr.x), maxX = Math.max(...tr.x), minY = Math.min(...tr.y), maxY = Math.max(...tr.y);
-    const pad = 14 * dpr;
-    const s = Math.min((w - 2 * pad) / (maxX - minX), (h - 2 * pad) / (maxY - minY));
-    this.tf = { s, ox: (w - (maxX - minX) * s) / 2 - minX * s, oy: (h + (maxY - minY) * s) / 2 + minY * s };
+    // 여백 10 px (가정값): 굵은 띠·화살표가 가장자리에서 잘리지 않게
+    this.tf = fitTransform(boundsOf(tr.x, tr.y), w, h, 10 * dpr);
+    const s = this.tf.s;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
@@ -58,7 +59,7 @@ export class RaceMap {
     g.lineCap = 'round';
     path();
     g.strokeStyle = '#3a404c';
-    g.lineWidth = Math.max(6 * dpr, 12 * s);
+    g.lineWidth = Math.max(4 * dpr, 12 * s);
     g.stroke();
     path();
     g.strokeStyle = 'rgba(255,255,255,0.55)';
@@ -85,7 +86,7 @@ export class RaceMap {
     const lap = this.lap;
     const vCar = speedAt(lap, carS);
     g.lineCap = 'butt';
-    g.lineWidth = 4 * dpr;
+    g.lineWidth = 3 * dpr;
     for (let d = 0; d < AHEAD_M; d += STEP_M) {
       const a = pointAtDistance(lap, carS + d);
       const b = pointAtDistance(lap, carS + d + STEP_M);
@@ -95,14 +96,25 @@ export class RaceMap {
       g.lineTo(...this.px(b.x, b.y));
       g.stroke();
     }
-    const c = pointAtDistance(lap, carS);
+    const tr = lap.track;
+    const c = poseAt(tr.x, tr.y, tr.ds, tr.length, carS);
     const [cx, cy] = this.px(c.x, c.y);
+    // 진행 방향 화살표 (크기 7 px, 가정값)
+    const r = 7 * dpr;
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(canvasAngle(c.heading));
+    g.beginPath();
+    g.moveTo(r, 0);
+    g.lineTo(-r * 0.7, r * 0.65);
+    g.lineTo(-r * 0.35, 0);
+    g.lineTo(-r * 0.7, -r * 0.65);
+    g.closePath();
     g.fillStyle = '#ffffff';
     g.strokeStyle = '#0b0d12';
     g.lineWidth = 2 * dpr;
-    g.beginPath();
-    g.arc(cx, cy, 5 * dpr, 0, Math.PI * 2);
-    g.fill();
     g.stroke();
+    g.fill();
+    g.restore();
   }
 }

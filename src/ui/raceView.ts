@@ -42,7 +42,7 @@ export function mountRace(root: HTMLElement): void {
         <button class="chip" data-race-view="top">위에서</button>
       </div>
       <p class="muted" style="margin:6px 0 0;font-size:0.85rem">마우스: 오른쪽 버튼을 누른 채 끌면 차 둘레를 돌려 보고, 휠로 확대·축소합니다 (위 시점 버튼을 누르면 자동 카메라로 돌아감). 터치: 한 손가락 회전, 두 손가락 확대·축소.</p>
-      <div class="viewer" id="race-viewer" style="margin-top:10px"><div class="muted viewer-msg" id="race-msg">3D 모델 불러오는 중…</div></div>
+      <div class="viewer" id="race-viewer" style="margin-top:10px"><div class="muted viewer-msg" id="race-msg">3D 모델 불러오는 중…</div><canvas id="race-map" class="minimap" aria-label="서킷 미니맵"></canvas></div>
       <div class="chips" style="margin-top:10px;align-items:center">
         <button class="chip" id="race-play" disabled>▶ 재생</button>
         <button class="chip" id="race-reset" disabled>⏮ 처음으로</button>
@@ -56,8 +56,7 @@ export function mountRace(root: HTMLElement): void {
         <button class="seg-btn" data-race-line="fixed" title="한 바퀴 곡률 제곱 합을 줄인 고정 선 (셋업·분석 화면과 같은 선)">고정 근사 라인</button>
       </div>
       <p class="muted" id="race-line" style="margin:6px 0 0"></p>
-      <canvas id="race-map" style="display:block;width:100%;height:260px;margin-top:10px;background:#14171d;border-radius:8px" aria-label="서킷 지도"></canvas>
-      <p class="muted" style="margin:4px 0 0;font-size:0.85rem">지도: 흰 선 = 지금 주행선, 차 앞 400 m 를 실시간 색으로 표시 (가이드와 같은 규칙).</p>
+      <p class="muted" style="margin:4px 0 0;font-size:0.85rem">오른쪽 위 미니맵: 흰 선 = 지금 주행선, 화살표 = 차 위치·진행 방향, 차 앞 400 m 를 실시간 색으로 표시 (가이드와 같은 규칙).</p>
       <label class="muted" style="display:block;margin-top:6px"><input type="checkbox" id="race-guide" checked /> 주행 가이드 표시
         (차 앞 도로의 띠, 지금 주행선을 따라감 · 실시간 색: <span style="color:#34d17a">■</span> 지금 속도로 통과 가능
         <span style="color:#f5b524">■</span> 감속 준비·리프트 오프 <span style="color:#e5484d">■</span> 지금 제동 필요 —

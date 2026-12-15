@@ -34,6 +34,56 @@ function tris(m: THREE.Mesh) {
 }
 const normalOf = (t: THREE.Vector3[]) => new THREE.Vector3().crossVectors(t[1].clone().sub(t[0]), t[2].clone().sub(t[0]));
 
+/**
+ * Z 파이팅 후보 찾기: target 의 삼각형 중심마다 위·아래 0.5 m 에서 수직으로 광선을 쏴,
+ * 중심 높이 COPLANAR m 안에서 거의 수평(법선 |y| > 0.9)인 다른 메시 면을 맞으면 "메시이름@(x,y,z)" 로 보고한다.
+ * 위에서 쏜 광선은 위를 보는 면의 앞면을, 아래에서 쏜 광선은 아래를 보는 면의 앞면을 맞힌다 (단면 재질도 검출).
+ */
+function findCoplanar(target: THREE.Mesh, others: THREE.Object3D[]) {
+  const rc = new THREE.Raycaster();
+  const hits: string[] = [];
+  for (const tr of tris(target)) {
+    const c = tr[0].clone().add(tr[1]).add(tr[2]).divideScalar(3);
+    for (const dir of [1, -1]) {
+      rc.set(c.clone().add(new THREE.Vector3(0, dir * 0.5, 0)), new THREE.Vector3(0, -dir, 0));
+      for (const h of rc.intersectObjects(others, false)) {
+        if (Math.abs(h.point.y - c.y) < COPLANAR && h.face && Math.abs(h.face.normal.clone().transformDirection(h.object.matrixWorld).y) > 0.9) {
+          hits.push(`${h.object.name}@(${c.x.toFixed(1)},${c.y.toFixed(2)},${c.z.toFixed(1)})`);
+        }
+      }
+    }
+  }
+  return hits;
+}
+
+// 검사 자체의 탐지력 확인 (테스트 전용 임시 메시, GLB 에는 넣지 않음)
+describe('Z 파이팅 검사 탐지력', () => {
+  const quad = (name: string, y: number, dx = 0, flip = false) => {
+    const g = new THREE.PlaneGeometry(4, 4).rotateX(flip ? Math.PI / 2 : -Math.PI / 2); // 위(또는 아래)를 보는 4 m 판 (가정 크기)
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    m.name = name;
+    m.position.set(dx, y, 0);
+    m.updateMatrixWorld(true);
+    return m;
+  };
+  const base = quad('기준면', 1.0);
+  it('겹치지 않는 면 (옆으로 10 m 떨어짐): 검출 없음', () => {
+    expect(findCoplanar(base, [quad('옆면', 1.0, 10)])).toEqual([]);
+  });
+  it('같은 위치에 복제한 공면: 검출', () => {
+    const hits = findCoplanar(base, [quad('복제면', 1.0)]);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0]).toMatch(/^복제면@\(/);
+  });
+  it('1 cm 위 거의 공면 / 아래를 보는 복제면: 검출', () => {
+    expect(findCoplanar(base, [quad('1cm면', 1.01)]).length).toBeGreaterThan(0);
+    expect(findCoplanar(base, [quad('뒤집힌면', 1.0, 0, true)]).length).toBeGreaterThan(0);
+  });
+  it('0.25 m 떨어진 평행 면 (에이프런 아래 지면 최소 간격): 오검출 없음', () => {
+    expect(findCoplanar(base, [quad('아래평행면', 0.75), quad('위평행면', 1.25)])).toEqual([]);
+  });
+});
+
 describe('모나코 수영장 쪽 직선 오른쪽 에이프런', async () => {
   const t = await loadGlb('../public/models/monaco_track.glb');
   t.updateMatrixWorld(true);
@@ -123,20 +173,18 @@ describe('모나코 수영장 쪽 직선 오른쪽 에이프런', async () => {
   it('다른 메시와 같은 평면으로 겹치지 않는다 (Z 파이팅)', () => {
     const area = new THREE.Box3(new THREE.Vector3(BOX.x0, -50, BOX.z0), new THREE.Vector3(BOX.x1, 200, BOX.z1));
     const others = scene.filter((m) => m !== apron && m.name !== 'Sea' && new THREE.Box3().setFromObject(m).intersectsBox(area));
-    const hits: string[] = [];
-    for (const tr of tris(apron!)) {
-      const c = tr[0].clone().add(tr[1]).add(tr[2]).divideScalar(3);
-      for (const dir of [1, -1]) {
-        rays.set(c.clone().add(new THREE.Vector3(0, dir * 0.5, 0)), new THREE.Vector3(0, -dir, 0));
-        for (const h of rays.intersectObjects(others, false)) {
-          if (Math.abs(h.point.y - c.y) < COPLANAR && h.face && Math.abs(h.face.normal.clone().transformDirection(h.object.matrixWorld).y) > 0.9) {
-            hits.push(`${h.object.name}@(${c.x.toFixed(1)},${c.y.toFixed(2)},${c.z.toFixed(1)})`);
-          }
-        }
-      }
-    }
+    const hits = findCoplanar(apron!, others);
     expect(hits.slice(0, 5), `겹침 ${hits.length}곳`).toEqual([]);
   }, 120000);
+
+  it('메모리에서 Track_Apron_R 을 복제해 겹치면 검출한다 (GLB 는 그대로)', () => {
+    const dup = apron!.clone();
+    dup.name = 'Track_Apron_R_복제';
+    dup.updateMatrixWorld(true);
+    const hits = findCoplanar(apron!, [dup]);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0]).toMatch(/^Track_Apron_R_복제@/);
+  }, 60000);
 
   it('주행 표면·물리 계산 대상 이름이 아니다', () => {
     const src = readFileSync(new URL('../src/ui/circuitScene.ts', import.meta.url), 'utf8');

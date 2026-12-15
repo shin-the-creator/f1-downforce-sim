@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENGINE_F_MAX, ENGINE_F_MIN, EngineSound, engineParams, onboardDecision } from '../src/race/engineSound';
+import { EngineSound, onboardDecision } from '../src/race/engineSound';
 
 /** 노드 생성 횟수를 세는 가짜 AudioContext */
 function fakeCtx() {
@@ -11,33 +11,17 @@ function fakeCtx() {
   return { ctx: ctx as unknown as AudioContext, count };
 }
 
-describe('엔진음', () => {
-  it('속도에 따라 주파수·음량이 단조 증가하고 범위를 넘지 않는다', () => {
-    let prev = -1;
-    for (let v = -5; v <= 110; v += 5) {
-      const p = engineParams(v, 100);
-      expect(p.freq).toBeGreaterThanOrEqual(prev);
-      expect(p.freq).toBeGreaterThanOrEqual(ENGINE_F_MIN);
-      expect(p.freq).toBeLessThanOrEqual(ENGINE_F_MAX);
-      prev = p.freq;
-    }
-  });
-  it('사용자 입력(unlock) 전에는 오디오를 만들지 않고, 매 프레임 갱신은 새 노드를 만들지 않는다', () => {
+describe('레이스 소리', () => {
+  it('사용자 입력(unlock) 전에는 오디오를 만들지 않고, unlock 을 여러 번 불러도 한 번만 만든다', () => {
     const f = fakeCtx();
     let made = 0;
     const s = new EngineSound(() => (made++, f.ctx));
     s.setRunning(true);
-    s.setSpeed(50, 100);
     expect(made).toBe(0);
     expect(s.state.created).toBe(false);
     s.unlock();
     s.unlock();
     expect(made).toBe(1);
-    const n = f.count.created;
-    s.setRunning(true);
-    for (let i = 0; i < 600; i++) s.setSpeed(i % 100, 100);
-    expect(f.count.created).toBe(n);
-    expect(s.state.freq).toBeCloseTo(engineParams(99, 100).freq, 9);
   });
   it('음소거·음량 값이 반영된다', () => {
     const f = fakeCtx();

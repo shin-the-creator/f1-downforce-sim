@@ -12,7 +12,7 @@
 > 노면 메시(`Track_Asphalt`)는 폭 방향을 1 m 칸(가정값)으로 나눈다. 칸 하나가 트랙 폭 전체면 급한 코너 안쪽에서 사각형이 비틀려 경사가 톱니처럼 바뀌고 차체가 도로를 뚫었다(모나코 s≈518 m). 고도 데이터(`*_z.csv`)는 바꾸지 않았다. 모나코만 다시 만들었고(`build_track.py monaco`), 몬차 GLB 는 이전 생성물 그대로다.
 
 | `build_venue.py` | `public/models/monza_venue.glb`, `monaco_venue.glb` — **OpenStreetMap 실제 데이터**로 만든 건물(창문 외벽 질감)·관중석(좌석 줄, 지붕·기둥·철망)·피트 레인·도로·나무(침엽수·활엽수)·물·부두·벽 |
-| `textures.py` | `tools/blender/_tex/*.png` — 아스팔트·고무·잔디·자갈·콘크리트·외벽·좌석·철망 질감을 코드로 생성 (빌드 때 자동 실행, glb 안에 포함) |
+| `textures.py` | `tools/blender/_tex/*.png`, `stone_wall.jpg` — 아스팔트·고무·잔디·자갈·콘크리트·외벽·좌석·철망·모나코 옹벽 석재(24 m 타일 2048², 색·돌 크기는 가정 연출) 질감을 코드로 생성 (빌드 때 자동 실행, glb 안에 포함) |
 | `render_venue.py` | `docs/images/venue_*.jpg` — 서킷 + 경기장 + 차 미리보기 |
 | `render_preview.py` | `docs/images/car_*.jpg`, `check_*.jpg` — 차 미리보기와 윙·디퓨저 각도 확인 그림 |
 | `fetch_polyhaven.py` | Poly Haven(CC0) 2K PBR 질감·HDRI·소품 모델을 `tools/blender/_polyhaven/` 에 내려받음 (약 0.7 GB, git 제외) |

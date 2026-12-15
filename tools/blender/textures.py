@@ -169,6 +169,60 @@ def fence():
     return img
 
 
+# ── 옹벽 석재 (모나코 전용) — 모든 수치는 프로젝트용 가정 연출 (실제 재질 자료 아님) ──
+STONE_TILE_M = 24.0  # 질감 한 장 = 벽 24 m × 24 m (가정 연출)
+STONE_PX = 2048  # 해상도 (약 85 px/m)
+STONE_ROWS = 32  # 32단 → 한 단 0.75 m (가정 연출)
+STONE_MORTAR = (96, 88, 78)  # 줄눈 색 (가정 연출). 옹벽 윗면(캡) 단색에도 같은 색을 쓴다
+
+
+def stone_wall():
+    """
+    옹벽 석재 (시안4, 가정 연출): 차분한 회갈색 돌을 단마다 엇갈려 쌓고, 큰 얼룩·작은 점으로 반복을 흐린다.
+    가로·세로 모두 이음새 없이 반복되도록 가장자리를 넘는 돌·얼룩은 반대편에도 그린다.
+    """
+    import numpy as np
+
+    S, rows = STONE_PX, STONE_ROWS
+    rh = S / rows
+    rnd = random.Random(11)
+    img = Image.new("RGB", (S, S), STONE_MORTAR)
+    d = ImageDraw.Draw(img)
+    for r in range(rows):
+        hj = rh * (0.92 + rnd.random() * 0.16)  # 단 높이 ±8% (가정 연출)
+        x0 = rnd.random() * rh * 1.5
+        x = x0
+        while x < x0 + S:
+            w = rh * (1.0 + rnd.random() * 1.1)  # 돌 너비 0.75~1.6 m (가정 연출)
+            w = min(w, x0 + S - x)  # 한 바퀴를 정확히 채움 → 가로 이음새 없음
+            j = 2 + rnd.random() * 3  # 줄눈 폭 2~5 px (가정 연출)
+            base = 128 + rnd.random() * 34  # 돌 밝기 128~162 (가정 연출)
+            warm = 6 + rnd.random() * 8  # 따뜻한 쪽 이동 6~14 (가정 연출)
+            col = (int(base + warm), int(base), int(base - warm * 1.6))
+            y0, y1 = r * rh + j, r * rh + min(hj, rh) - j
+            for sx in (x - S, x):
+                if w - 2 * j > 1:
+                    d.rectangle((round(sx + j), round(y0), round(sx + w - j) - 1, round(y1) - 1), fill=col)
+            x += w
+    a = np.asarray(img, dtype=np.float32)
+    # 큰 얼룩 60개 (지름 수 m, 반복 주기를 흐림): 어두운 흙빛 8% / 밝은 6% (가정 연출)
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    for _ in range(60):
+        cx, cy, rad = rnd.random() * S, rnd.random() * S, 150 + rnd.random() * 350
+        dark = rnd.random() < 0.5
+        col, op = ((40, 32, 24), 0.08) if dark else ((255, 245, 225), 0.06)
+        dx = np.abs(xx - cx); dx = np.minimum(dx, S - dx)  # 감싸기 거리 → 이음새 없음
+        dy = np.abs(yy - cy); dy = np.minimum(dy, S - dy)
+        t = np.clip(1 - np.sqrt(dx * dx + dy * dy) / rad, 0, 1) * op
+        a = a * (1 - t[..., None]) + np.array(col, np.float32) * t[..., None]
+    # 작은 점 40,000개 (2 px, 18%)
+    for _ in range(40000):
+        c = 90 + rnd.random() * 90
+        x, y = int(rnd.random() * S) % (S - 1), int(rnd.random() * S) % (S - 1)
+        a[y:y + 2, x:x + 2] = a[y:y + 2, x:x + 2] * 0.82 + np.array((c, c - 6, c - 16), np.float32) * 0.18
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
 def make_all():
     OUT.mkdir(exist_ok=True)
     gens = {
@@ -190,11 +244,17 @@ def make_all():
         "tower": lambda: facade_tower(25),
         "seats": seats,
         "fence": fence,
+        "stone_wall": stone_wall,  # 모나코 옹벽 전용 (JPEG, 아래 참고)
     }
     paths = {}
     for name, fn in gens.items():
-        p = OUT / f"{name}.png"
-        fn().save(p, optimize=True)
+        if name == "stone_wall":
+            # 2048² 석재는 PNG 면 수 MB → JPEG 품질 90 (가정값) 으로 GLB 크기를 줄인다
+            p = OUT / f"{name}.jpg"
+            fn().save(p, quality=90)
+        else:
+            p = OUT / f"{name}.png"
+            fn().save(p, optimize=True)
         paths[name] = p
     return paths
 

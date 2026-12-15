@@ -29,7 +29,7 @@ import bmesh  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import apply_uv, box, empty, export_glb, finish, material, mesh_object, planar_uv, reset_scene, textured_material  # noqa: E402
-from textures import make_all as make_textures  # noqa: E402
+from textures import STONE_MORTAR, STONE_TILE_M, make_all as make_textures  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -232,10 +232,28 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0, smooth_other=False):
     return ground, nearest
 
 
-def retaining_wall(name, pts, normals, offset, ground, mat, thick=0.3, min_drop=0.3):
+def arc_length_u(cols_xy, tile):
+    """
+    닫힌 고리 측점들의 수평 누적 거리(호 길이)를 질감 가로 좌표 u 로 바꾼다 (옹벽 석재 시안4).
+    고리 한 바퀴 길이를 tile 의 정수배로 살짝 늘이거나 줄여(보정), 끝점 u 와 시작점 u 차이가 정수가 되게 한다
+    → 고리 연결부에서도 무늬가 끊기지 않는다. 반환: (측점별 u 목록, 한 바퀴 끝의 u (정수))
+    """
+    n = len(cols_xy)
+    s = [0.0]
+    for i in range(1, n + 1):
+        (x0, y0), (x1, y1) = cols_xy[i - 1], cols_xy[i % n]
+        s.append(s[-1] + math.hypot(x1 - x0, y1 - y0))
+    total = s[-1]
+    turns = max(1, round(total / tile))
+    return [v / total * turns for v in s], turns
+
+
+def retaining_wall(name, pts, normals, offset, ground, mat, thick=0.3, min_drop=0.3, cap_mat=None, tile=None):
     """
     옹벽 (가정 구조): 트랙 가장자리 offset 위치에서 노면 −0.3 m 부터 그 아래 지면 −0.3 m 까지 세운 벽.
     지면이 노면보다 min_drop m (가정값) 넘게 낮은 곳에만 만든다 → 높은 도로 가장자리 아래가 비어 뜬 것처럼 보이지 않게.
+    tile 을 주면 옆면에 석재 UV (u = 벽 진행 방향 호 길이, v = 높이, 둘 다 tile m 마다 반복) 를,
+    cap_mat 을 주면 윗면(캡)에 그 재질(단색)을 쓴다. 둘 다 없으면 예전과 같다.
     """
     bm = bmesh.new()
     n = len(pts)
@@ -249,6 +267,10 @@ def retaining_wall(name, pts, normals, offset, ground, mat, thick=0.3, min_drop=
         zg = min(ground(xa, ya), ground(xb, yb)) - 0.3
         top = zc - 0.3
         cols.append((top - zg > min_drop, xa, ya, xb, yb, top, zg))
+    if tile:
+        # 측점 = 벽 두께 가운데. 벽이 없는 구간도 포함해 고리 전체로 누적 → 벽 조각이 어디서 다시 시작해도 무늬가 이어짐
+        us, turns = arc_length_u([((c[1] + c[3]) / 2, (c[2] + c[4]) / 2) for c in cols], tile)
+        uv_layer = bm.loops.layers.uv.verify()
     count = 0
     for i in range(n):
         c1, c2 = cols[i], cols[(i + 1) % n]
@@ -261,12 +283,23 @@ def retaining_wall(name, pts, normals, offset, ground, mat, thick=0.3, min_drop=
             q.append([bm.verts.new(v) for v in ((xa, ya, zg), (xa, ya, top), (xb, yb, top), (xb, yb, zg))])
         r1, r2 = q
         for k in range(3):
-            bm.faces.new((r1[k], r1[k + 1], r2[k + 1], r2[k]))
+            f = bm.faces.new((r1[k], r1[k + 1], r2[k + 1], r2[k]))
+            if cap_mat is not None and k == 1:
+                f.material_index = 1  # 윗면(캡): 단색 재질
+            if tile:
+                # 고리 끝(i = n−1 → 0) 에서는 다음 측점 u 를 한 바퀴 끝 값(정수)으로 써서 되감기지 않게 한다
+                u1, u2 = us[i], (us[i + 1] if i + 1 < n else turns)
+                for loop in f.loops:
+                    u = u1 if loop.vert in r1 else u2
+                    loop[uv_layer].uv = (u, loop.vert.co.z / tile) if k != 1 else (u, 0.0)
         count += 1
     if not count:
         bm.free()
         return None
-    return mesh_object(name, bm, mat)
+    obj = mesh_object(name, bm, mat)
+    if cap_mat is not None:
+        obj.data.materials.append(cap_mat)
+    return obj
 
 
 def build_terrain(name, raw_pts, t, mat, step=10.0, tile=20.0, smooth_other=False):
@@ -570,6 +603,9 @@ def build(track_id: str = "monza"):
     fence_mat = textured_material("Catch_Fence", tex["fence"], 0.5, alpha=True, metallic=0.6)
     gravel_mat = textured_material("Gravel", tex["gravel"], 0.98)
     runoff_mat = textured_material("Runoff_Asphalt", tex["concrete"], 0.85)
+    # 옹벽 석재 (모나코만, 시안4) — 색·줄눈·돌 크기·타일은 프로젝트용 가정 연출 (textures.stone_wall)
+    stone_mat = textured_material("Retaining_Wall_Stone", tex["stone_wall"], 0.85)
+    stone_cap = material("Retaining_Wall_Cap", "#%02x%02x%02x" % STONE_MORTAR, 0.9)  # 윗면: 줄눈색 단색 (가정 연출)
     gantry_mat = material("Gantry", "#3b3f46", 0.5, 0.4)
     lamp_mat = material("Start_Lamp", "#3a0808", 0.3)
 
@@ -748,7 +784,7 @@ def build(track_id: str = "monza"):
         if cfg["terrain"].exists():
             g_fn, _ = make_ground(raw, read_terrain(cfg["terrain"]), smooth_other=cfg["barriers"])
             for nm, off in (("L", lambda i: wl(i) + kerb_w + 0.6), ("R", lambda i: wr(i) - kerb_w - 0.6)):
-                rw = retaining_wall(f"Retaining_Wall_{nm}", pts, normals, off, g_fn, barrier)
+                rw = retaining_wall(f"Retaining_Wall_{nm}", pts, normals, off, g_fn, stone_mat, cap_mat=stone_cap, tile=STONE_TILE_M)
                 if rw:
                     rw["note"] = "옹벽 — 가정 구조 (가까운 두 구간 높이 차를 막음)"
                     objs.append(rw)

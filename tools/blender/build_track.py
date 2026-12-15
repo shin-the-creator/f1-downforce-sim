@@ -110,51 +110,123 @@ def sample_terrain(t, x, y):
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
 
 
+# 서로 다른 구간으로 볼 트랙 거리 (m, 가정값): 같은 구간의 앞뒤 점(경사로)은 빼고, 다시 돌아오는 구간만 본다
+OTHER_SECTION_M = 80.0
+
+
 def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
     """
     지면 높이 함수 ground(x, y) 를 만든다 (지형 메시·건물·나무가 모두 이 함수를 쓴다).
       트랙 가장자리 + carve_in 안쪽: 노면보다 0.3 m 아래 (노면이 지형에 묻히지 않게)
       그 바깥 blend m 동안: 노면 높이 → 원래 지형으로 부드럽게 (smoothstep)
+    가까운 두 구간의 높이가 다를 때 (모나코 미라보~헤어핀: 중심선 10~13 m, 높이 3~6 m 차이):
+      가장 가까운 점만 따르면 두 구간 사이에서 지면 높이가 갑자기 바뀌어, 10 m 격자 삼각형이 낮은 도로 위로 기울어 덮었다.
+      → 다른 구간(트랙 거리 OTHER_SECTION_M 넘게 떨어진 점)의 깎는 범위 안이면 그 구간 노면 −0.3 m 와 비교해 낮은 쪽을 쓴다.
+        높은 도로 가장자리 아래 빈 곳은 옹벽(retaining_wall)으로 막는다.
     반환: (ground 함수, nearest 함수)
     """
     cell = 50.0
+    n = len(raw_pts)
+    seg = [math.dist(raw_pts[i][:2], raw_pts[(i + 1) % n][:2]) for i in range(n)]
+    spacing = sum(seg) / n
+    gap_idx = int(OTHER_SECTION_M / spacing)
     hsh = {}
-    for p in raw_pts:
-        hsh.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append(p)
+    for i, p in enumerate(raw_pts):
+        hsh.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append((i, p))
 
-    def nearest(x, y):
-        """가장 가까운 중심선 점과 거리 (공간 해시로 빠르게)"""
-        best, bd = None, 1e18
+    def nearest_i(x, y):
+        best, bi, bd = None, -1, 1e18
         cx, cy = int(x // cell), int(y // cell)
         for r in range(0, 6):
             for dx in range(-r, r + 1):
                 for dy in range(-r, r + 1):
                     if max(abs(dx), abs(dy)) != r:
                         continue
-                    for p in hsh.get((cx + dx, cy + dy), ()):
+                    for i, p in hsh.get((cx + dx, cy + dy), ()):
                         d = (p[0] - x) ** 2 + (p[1] - y) ** 2
                         if d < bd:
-                            best, bd = p, d
+                            best, bi, bd = p, i, d
             if best is not None and math.sqrt(bd) < r * cell:
                 break
-        return best, (math.sqrt(bd) if best else 1e9)
+        return best, bi, (math.sqrt(bd) if best else 1e9)
+
+    def nearest(x, y):
+        """가장 가까운 중심선 점과 거리 (공간 해시로 빠르게)"""
+        p, _, d = nearest_i(x, y)
+        return p, d
+
+    def other_low(x, y, i0):
+        """i0 와 다른 구간 중 (x, y) 를 깎는 범위 안에 둔 점들의 노면 −0.3 m 최솟값 (없으면 None)"""
+        low = None
+        cx, cy = int(x // cell), int(y // cell)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for i, p in hsh.get((cx + dx, cy + dy), ()):
+                    k = abs(i - i0)
+                    if min(k, n - k) <= gap_idx:
+                        continue
+                    if math.hypot(p[0] - x, p[1] - y) < max(p[2], p[3]) + 1.2 + carve_in:
+                        z = p[4] - 0.3
+                        low = z if low is None else min(low, z)
+        return low
 
     def ground(x, y):
         zt = sample_terrain(t, x, y)
         z = zt if zt is not None else -1.0
-        p, d = nearest(x, y)
+        p, i0, d = nearest_i(x, y)
         if p is not None:
             half = max(p[2], p[3]) + 1.2
             if d < half + carve_in + blend:
                 ztrack = p[4] - 0.3
                 if d < half + carve_in:
-                    return ztrack
-                w = (d - half - carve_in) / blend
-                w = w * w * (3 - 2 * w)  # smoothstep
-                return ztrack * (1 - w) + z * w
+                    z = ztrack
+                else:
+                    w = (d - half - carve_in) / blend
+                    w = w * w * (3 - 2 * w)  # smoothstep
+                    z = ztrack * (1 - w) + z * w
+            low = other_low(x, y, i0)
+            if low is not None and low < z:
+                z = low
         return z
 
     return ground, nearest
+
+
+def retaining_wall(name, pts, normals, offset, ground, mat, thick=0.3, min_drop=0.3):
+    """
+    옹벽 (가정 구조): 트랙 가장자리 offset 위치에서 노면 −0.3 m 부터 그 아래 지면 −0.3 m 까지 세운 벽.
+    지면이 노면보다 min_drop m (가정값) 넘게 낮은 곳에만 만든다 → 높은 도로 가장자리 아래가 비어 뜬 것처럼 보이지 않게.
+    """
+    bm = bmesh.new()
+    n = len(pts)
+    cols = []
+    for i in range(n):
+        x, y, zc = pts[i][0], pts[i][1], pts[i][4]
+        nx, ny = normals[i]
+        a = offset(i)
+        b = a + (1 if a > 0 else -1) * thick
+        xa, ya, xb, yb = x + a * nx, y + a * ny, x + b * nx, y + b * ny
+        zg = min(ground(xa, ya), ground(xb, yb)) - 0.3
+        top = zc - 0.3
+        cols.append((top - zg > min_drop, xa, ya, xb, yb, top, zg))
+    count = 0
+    for i in range(n):
+        c1, c2 = cols[i], cols[(i + 1) % n]
+        if not (c1[0] or c2[0]):
+            continue
+        q = []
+        for c in (c1, c2):
+            _, xa, ya, xb, yb, top, zg = c
+            zg = min(zg, top - 0.01)
+            q.append([bm.verts.new(v) for v in ((xa, ya, zg), (xa, ya, top), (xb, yb, top), (xb, yb, zg))])
+        r1, r2 = q
+        for k in range(3):
+            bm.faces.new((r1[k], r1[k + 1], r2[k + 1], r2[k]))
+        count += 1
+    if not count:
+        bm.free()
+        return None
+    return mesh_object(name, bm, mat)
 
 
 def build_terrain(name, raw_pts, t, mat, step=10.0, tile=20.0):
@@ -626,6 +698,14 @@ def build(track_id: str = "monza"):
             in_tunnel.update(range(2 * a_ - 2, 2 * b_ + 3))
         open_air = lambda i: i not in in_tunnel  # noqa: E731  터널 안에는 철망 없음
         objs.append(fence_strip("Catch_Fence_L", pts, normals, lambda i: wl(i) + kerb_w + 0.45, 1.0, 3.0, fence_mat, open_air))
+        # 옹벽: 가까운 다른 구간 때문에 지면을 낮춘 곳에서 높은 도로 가장자리 아래를 막는다 (방호벽 바깥면 위치)
+        if cfg["terrain"].exists():
+            g_fn, _ = make_ground(raw, read_terrain(cfg["terrain"]))
+            for nm, off in (("L", lambda i: wl(i) + kerb_w + 0.6), ("R", lambda i: wr(i) - kerb_w - 0.6)):
+                rw = retaining_wall(f"Retaining_Wall_{nm}", pts, normals, off, g_fn, barrier)
+                if rw:
+                    rw["note"] = "옹벽 — 가정 구조 (가까운 두 구간 높이 차를 막음)"
+                    objs.append(rw)
         objs.append(fence_strip("Catch_Fence_R", pts, normals, lambda i: wr(i) - kerb_w - 0.45, 1.0, 3.0, fence_mat, open_air))
 
     # 상설 서킷: 코너 바깥쪽 런오프(포장) + 자갈밭 — 위치·폭은 가정 (실제 배치 데이터 없음)

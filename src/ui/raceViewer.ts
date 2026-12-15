@@ -10,7 +10,8 @@
  *    직접 돌리거나 확대하면 "자유 시점"이 되어 차를 따라가며 그 각도를 유지하고, 시점 버튼을 누르면 자동 카메라로 돌아간다.
  *    터치: 한 손가락 회전, 두 손가락 확대·축소.
  *  - 도로 높이: 도로 삼각형을 격자에 담아 찾는다 (src/race/heightField.ts, 위에서 쏜 광선과 같은 결과).
- *  - 도로 위 표시(고무 자국·흰 선·연석)가 도로 아래로 파묻히거나 높이 뜬 곳은 불러온 뒤 도로에 맞춘다 (GLB 파일은 그대로).
+ *  - 도로 위 표시(흰 선·연석)가 도로 아래로 파묻히거나 높이 뜬 곳은 불러온 뒤 도로에 맞춘다 (GLB 파일은 그대로, src/ui/circuitScene.ts).
+ *    고무 자국(고정 근사 라인의 어두운 띠)은 숨긴다.
  *  - 주행 가이드: 차 앞 도로에 짧은 띠 조각을 놓는다 (src/race/guide.ts)
  */
 import * as THREE from 'three';
@@ -23,7 +24,8 @@ import type { Track } from '../physics/track';
 import { placeCar, placeCarAt, type CarPlacement } from '../race/placement';
 import { lerpAngle, wheelAngle, type LapSample } from '../race/playback';
 import { followAlpha } from '../race/timing';
-import { decalDepthBias, HeightField, liftAboveRoad } from '../race/heightField';
+import type { HeightField } from '../race/heightField';
+import { prepareTrack } from './circuitScene';
 import { guideDashes, type GuideKind } from '../race/guide';
 import { CORNERS, wheelTravel, type Corner } from '../race/suspension';
 import { SuspensionRig } from './suspensionRig';
@@ -31,20 +33,7 @@ import type { LapResult } from '../physics/lapsim';
 
 export type CameraView = 'chase' | 'side' | 'top';
 
-/**
- * 도로 위 표시가 도로에서 떨어져 있어야 할 높이 범위 (m, 가정값).
- * 아래 한도 4 mm: 깊이 버퍼에서 도로와 확실히 갈리도록 (로그 깊이 24비트면 500 m 거리에서도 mm 단위로 구분됨).
- * 위 한도 3 cm: build_track.py 의 원래 높이(흰 선 6 mm, 고무 자국·연석 2 cm) + 1 cm.
- */
-const DECAL_MIN = 0.004;
-const DECAL_MAX = 0.03;
-/**
- * 도로 위 표시의 깊이 비교 bias (m, 가정값). 꼭짓점을 맞춘 뒤에도 남는 모나코 최대 파묻힘 66 mm(tests/raceSurface.test.ts 측정)
- * 보다 조금 크게. 표시에만 쓰고 차체에는 쓰지 않는다.
- */
-export const DECAL_BIAS = 0.08;
-/** 고쳐 맞출 도로 위 표시 (트랙 GLB 노드 이름) */
-const DECALS = /^(Track_Rubber|Track_Line_[LR]|Track_Kerbs_[LR]|StartLine|Start_Grid)$/;
+export { DECAL_BIAS } from './circuitScene';
 /** 주행 가이드를 표면보다 얼마나 띄울지 (m, 가정값: 고무 자국 위한도 3 cm 와 겹치지 않게 그 위 1 cm) */
 const GUIDE_LIFT = 0.01;
 /** 주행 가이드 폭 (m, 가정값: 차 폭 약 2 m 의 절반. 세웠을 때 도미노 판처럼 보이도록 길이보다 조금 좁게) */
@@ -283,28 +272,7 @@ export class RaceViewer {
     this.trackObj = t;
     let f = this.fields.get(id);
     if (!f) {
-      const roadObj = t.getObjectByName('Track_Asphalt');
-      const road = new HeightField(roadObj ? [roadObj] : []);
-      const decals: THREE.Object3D[] = [];
-      t.traverse((o) => {
-        if (DECALS.test(o.name)) decals.push(o);
-      });
-      let lifted = 0;
-      for (const d of decals)
-        d.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          lifted += liftAboveRoad(m, road, DECAL_MIN, DECAL_MAX);
-          // 재질은 다른 물체와 나눠 쓸 수 있으므로 복사해서 표시에만 적용
-          m.material = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
-            const c = mt.clone();
-            decalDepthBias(c, DECAL_BIAS);
-            return c;
-          });
-          if ((m.material as THREE.Material[]).length === 1) m.material = (m.material as THREE.Material[])[0];
-          m.renderOrder = 1;
-        });
-      f = { road, surface: new HeightField([...(roadObj ? [roadObj] : []), ...decals]), lifted };
+      f = prepareTrack(t); // 도로 위 표시 맞추기·고무 자국 숨기기 (src/ui/circuitScene.ts)
       this.fields.set(id, f);
     }
     this.roadField = f.road;

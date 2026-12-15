@@ -56,6 +56,7 @@ export function mountSetup(root: HTMLElement): void {
       <div class="card">
         <h2>3D 차 <span class="sub">드래그 = 회전 · 휠 = 확대/축소 · 윙 플랩·디퓨저·차고가 슬라이더 값 그대로 움직임</span></h2>
         <div class="viewer" id="su-viewer"><div class="muted viewer-msg" id="su-viewer-msg">3D 모델 불러오는 중…</div></div>
+        <p class="muted" style="margin:6px 0 0;font-size:0.85rem">차는 고른 서킷의 출발점 도로 위에 있습니다. 노면·지형: 트랙 모델 (지형 고도 EU-DEM·SRTM, Open Topo Data), 건물·관중석·나무·물: © OpenStreetMap contributors (ODbL). <span id="su-circuit-msg"></span></p>
       </div>
     </section>
     <section class="grid g-cards" id="su-stats"></section>
@@ -69,7 +70,20 @@ export function mountSetup(root: HTMLElement): void {
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
 
   // 3D 는 무거우므로 이 화면을 처음 열 때만 불러온다 (분석 화면 로딩에는 영향 없음)
-  let viewer: { setSetup(s: AeroSetup): void } | null = null;
+  let viewer: import('./carViewer').CarViewer | null = null;
+  // 서킷 장면(트랙·지형·경기장)을 고른 서킷으로 바꾼다. 내려받는 동안 안내 글
+  const showCircuit = (): void => {
+    if (!viewer) return;
+    const msg = $('su-circuit-msg');
+    msg.textContent = `${CIRCUITS[circuit].name} 서킷 장면 불러오는 중…`;
+    const c = circuit;
+    viewer
+      .setCircuit(c, getTrack(c, true))
+      .then(() => {
+        if (c === circuit) msg.textContent = '';
+      })
+      .catch((e) => (msg.textContent = `서킷 장면을 불러오지 못했습니다: ${(e as Error).message}`));
+  };
   import('./carViewer')
     .then(async ({ CarViewer }) => {
       const v = new CarViewer($('su-viewer'));
@@ -77,6 +91,8 @@ export function mountSetup(root: HTMLElement): void {
       await v.load();
       viewer = v;
       $('su-viewer-msg').remove();
+      if (new URLSearchParams(location.search).has('verify')) (window as unknown as { __setup: unknown }).__setup = v;
+      showCircuit();
     })
     .catch((e) => {
       $('su-viewer-msg').textContent = `3D 모델을 불러오지 못했습니다: ${(e as Error).message}`;
@@ -186,6 +202,7 @@ export function mountSetup(root: HTMLElement): void {
       circuit = b.dataset.circuit as CircuitId;
       root.querySelectorAll('[data-circuit]').forEach((x) => x.classList.toggle('active', x === b));
       update();
+      showCircuit();
     }),
   );
   root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) =>

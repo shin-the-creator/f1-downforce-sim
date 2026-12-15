@@ -31,53 +31,61 @@ const SLIDER_STEPS = 1000;
 
 export function mountRace(root: HTMLElement): void {
   root.innerHTML = `
-    <section class="card">
-      <h2>레이스 3D <span class="sub">4단계 · 현재 셋업 플라잉 랩 재생</span></h2>
-      <div class="seg" role="tablist">
-        <button class="seg-btn active" data-race-circuit="monza">${CIRCUITS.monza.name}</button>
-        <button class="seg-btn" data-race-circuit="monaco">${CIRCUITS.monaco.name}</button>
+    <section class="race">
+      <div class="race-head">
+        <div class="seg" role="tablist" aria-label="서킷">
+          <button class="seg-btn active" data-race-circuit="monza">${CIRCUITS.monza.name}</button>
+          <button class="seg-btn" data-race-circuit="monaco">${CIRCUITS.monaco.name}</button>
+        </div>
+        <div class="seg" role="tablist" aria-label="주행선">
+          <button class="seg-btn active" data-race-line="dynamic" title="셋업마다 그립을 다 쓰는 곳의 곡률을 더 줄인 근사 최소 시간 선">셋업별 최소 시간 라인</button>
+          <button class="seg-btn" data-race-line="fixed" title="한 바퀴 곡률 제곱 합을 줄인 고정 선 (비교용)">고정 근사 라인</button>
+        </div>
       </div>
-      <div class="chips" style="margin-top:10px">
-        <button class="chip" data-race-view="chase">차 뒤에서</button>
-        <button class="chip" data-race-view="side">옆에서</button>
-        <button class="chip" data-race-view="top">위에서</button>
+      <p class="muted race-linetext" id="race-line"></p>
+      <div class="stage" id="race-stage">
+        <div class="viewer" id="race-viewer"><div class="muted viewer-msg" id="race-msg">3D 모델 불러오는 중…</div><canvas id="race-map" class="minimap" aria-label="서킷 미니맵"></canvas>
+          <div class="hud" aria-live="off"><b id="race-hud-speed">0</b><small>km/h</small><span id="race-hud-time">0.00 / 0.00 s</span></div>
+        </div>
+        <div class="bar" role="toolbar" aria-label="재생 조작">
+          <button class="bar-btn primary" id="race-play" disabled title="재생 / 일시정지 (스페이스)">▶ 재생</button>
+          <button class="bar-btn" id="race-reset" disabled title="처음으로">⏮</button>
+          <input type="range" class="bar-seek" id="race-seek" min="0" max="${SLIDER_STEPS}" step="1" value="0" disabled aria-label="랩 진행" />
+          <label class="bar-field" title="재생 속도">배속
+            <select id="race-speed">${SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>×${x}</option>`).join('')}</select>
+          </label>
+          <div class="bar-group" role="group" aria-label="카메라">
+            <button class="bar-btn active" data-race-view="chase" title="차 뒤에서">뒤</button>
+            <button class="bar-btn" data-race-view="side" title="옆에서">옆</button>
+            <button class="bar-btn" data-race-view="top" title="위에서">위</button>
+          </div>
+          <label class="bar-field" title="효과음 끄기"><input type="checkbox" id="race-mute" /> 소리 끄기</label>
+          <input type="range" class="bar-vol" id="race-vol" min="0" max="100" step="1" value="50" aria-label="음량" title="음량" />
+          <button class="bar-btn" id="race-fs" title="전체 화면 (F)">⛶ 전체 화면</button>
+        </div>
       </div>
-      <p class="muted" style="margin:6px 0 0;font-size:0.85rem">마우스: 오른쪽 버튼을 누른 채 끌면 차 둘레를 돌려 보고, 휠로 확대·축소합니다 (위 시점 버튼을 누르면 자동 카메라로 돌아감). 터치: 한 손가락 회전, 두 손가락 확대·축소.</p>
-      <div class="viewer" id="race-viewer" style="margin-top:10px"><div class="muted viewer-msg" id="race-msg">3D 모델 불러오는 중…</div><canvas id="race-map" class="minimap" aria-label="서킷 미니맵"></canvas></div>
-      <div class="chips" style="margin-top:10px;align-items:center">
-        <button class="chip" id="race-play" disabled>▶ 재생</button>
-        <button class="chip" id="race-reset" disabled>⏮ 처음으로</button>
-        <label class="muted">재생 속도
-          <select id="race-speed">${SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>×${x}</option>`).join('')}</select>
-        </label>
-      </div>
-      <div class="chips" style="margin-top:8px;align-items:center">
-        <label class="muted"><input type="checkbox" id="race-mute" /> 소리 끄기</label>
-        <label class="muted">음량 <input type="range" id="race-vol" min="0" max="100" step="1" value="50" style="width:120px;vertical-align:middle" aria-label="음량" /></label>
-        <span class="muted" style="font-size:0.85rem">효과음은 재생 버튼을 누른 뒤에만 나옵니다 (파일 없이 브라우저에서 합성한 가상 엔진음, 실제 차량 소리 아님).</span>
-      </div>
-      <input type="range" id="race-seek" min="0" max="${SLIDER_STEPS}" step="1" value="0" disabled style="width:100%;margin-top:8px" aria-label="랩 진행" />
-      <div class="seg" role="tablist" style="margin-top:10px">
-        <button class="seg-btn active" data-race-line="dynamic" title="셋업마다 그립을 다 쓰는 곳의 곡률을 더 줄인 근사 최소 시간 선">셋업별 최소 시간 라인</button>
-        <button class="seg-btn" data-race-line="fixed" title="한 바퀴 곡률 제곱 합을 줄인 고정 선 (비교용)">고정 근사 라인</button>
-      </div>
-      <p class="muted" id="race-line" style="margin:6px 0 0"></p>
-      <p class="muted" style="margin:4px 0 0;font-size:0.85rem">오른쪽 위 미니맵: 흰 선 = 지금 주행선, 화살표 = 차 위치·진행 방향, 차 앞 400 m 를 실시간 색으로 표시 (가이드와 같은 규칙).</p>
-      <label class="muted" style="display:block;margin-top:6px"><input type="checkbox" id="race-guide" checked /> 주행 가이드 표시
-        (차 앞 도로의 띠, 지금 주행선을 따라감 · 실시간 색: <span style="color:#34d17a">■</span> 지금 속도로 통과 가능
-        <span style="color:#f5b524">■</span> 감속 준비·리프트 오프 <span style="color:#e5484d">■</span> 지금 제동 필요 —
-        지금 속도에서 그 자리 한계 속도(랩 계산 속도)까지 줄이는 데 필요한 감속도를 이 랩의 최대 감속도와 비교, 빨리 달릴수록 빨강이 더 멀리서부터 나옴. 기준 75 % 는 가정값)</label>
-      <p id="race-stat" style="margin:6px 0 0;font-variant-numeric:tabular-nums"></p>
-      <p class="muted" id="race-info" style="margin:6px 0 0"></p>
-      <div class="note"><span id="race-setup"></span>
-        셋업 화면에서 값을 바꾸면 차 자세와 랩 결과가 함께 바뀝니다 (셋업 화면을 열지 않았으면 기본 셋업, 가정값).
-        차 위치·속도는 물리 계산 결과를 시간으로 보간하고, 높이는 트랙 3D 모델의 도로 표면에 맞춥니다.
-        바퀴는 주행선 거리 ÷ 반지름(차 모델 값)만큼 돌립니다.
-        셋업별 최소 시간 라인은 그립을 다 쓰는 곳(코너·제동)의 곡률을 더 줄이도록 선을 고쳐 가며 랩타임이 짧아질 때만 받아들인 근사선입니다
-        (정확한 최적해 아님, 연석 미사용, 가장자리 여유 1.25 m 가정값).
-        셋업·분석·레이스 화면 모두 셋업별 최소 시간 라인 랩타임을 기본으로 씁니다 (고정 근사 라인은 비교용).</div>
+      <p id="race-stat" class="race-stat"></p>
+      <details class="more">
+        <summary>도움말·보조 정보</summary>
+        <p class="muted">조작: 스페이스 = 재생/일시정지, F = 전체 화면 (입력 칸에 커서가 있으면 동작하지 않음). 마우스 오른쪽 버튼을 누른 채 끌면 차 둘레를 돌려 보고, 휠로 확대·축소합니다 (카메라 버튼을 누르면 자동 카메라로 돌아감). 터치: 한 손가락 회전, 두 손가락 확대·축소.</p>
+        <p class="muted">효과음은 재생 버튼을 누른 뒤에만 나옵니다 (파일 없이 브라우저에서 합성한 가상 엔진음, 실제 차량 소리 아님).</p>
+        <p class="muted">오른쪽 위 미니맵: 흰 선 = 지금 주행선, 화살표 = 차 위치·진행 방향, 차 앞 400 m 를 실시간 색으로 표시 (가이드와 같은 규칙).</p>
+        <label class="muted" style="display:block"><input type="checkbox" id="race-guide" checked /> 주행 가이드 표시
+          (차 앞 도로의 띠, 지금 주행선을 따라감 · 실시간 색: <span style="color:#34d17a">■</span> 지금 속도로 통과 가능
+          <span style="color:#f5b524">■</span> 감속 준비·리프트 오프 <span style="color:#e5484d">■</span> 지금 제동 필요 —
+          지금 속도에서 그 자리 한계 속도(랩 계산 속도)까지 줄이는 데 필요한 감속도를 이 랩의 최대 감속도와 비교, 빨리 달릴수록 빨강이 더 멀리서부터 나옴. 기준 75 % 는 가정값)</label>
+        <p class="muted" id="race-info"></p>
+        <div class="note"><span id="race-setup"></span>
+          셋업 화면에서 값을 바꾸면 차 자세와 랩 결과가 함께 바뀝니다 (셋업 화면을 열지 않았으면 기본 셋업, 가정값).
+          차 위치·속도는 물리 계산 결과를 시간으로 보간하고, 높이는 트랙 3D 모델의 도로 표면에 맞춥니다.
+          바퀴는 주행선 거리 ÷ 반지름(차 모델 값)만큼 돌립니다.
+          셋업별 최소 시간 라인은 그립을 다 쓰는 곳(코너·제동)의 곡률을 더 줄이도록 선을 고쳐 가며 랩타임이 짧아질 때만 받아들인 근사선입니다
+          (정확한 최적해 아님, 연석 미사용, 가장자리 여유 1.25 m 가정값).
+          셋업·분석·레이스 화면 모두 셋업별 최소 시간 라인 랩타임을 기본으로 씁니다 (고정 근사 라인은 비교용).</div>
+      </details>
     </section>
   `;
+
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
   const raceMap: { map: RaceMap; lapRef: LapResult | null } = { map: new RaceMap($<HTMLCanvasElement>('race-map')), lapRef: null };
   const playBtn = $<HTMLButtonElement>('race-play');
@@ -207,6 +215,8 @@ export function mountRace(root: HTMLElement): void {
     $('race-stat').textContent =
       `${CIRCUITS[circuit].name} · 시간 ${sm.time.toFixed(2)} s / ${T.toFixed(2)} s · ` +
       `속도 ${(sm.v * 3.6).toFixed(0)} km/h · 랩 진행 ${(sm.progress * 100).toFixed(1)} %`;
+    $('race-hud-speed').textContent = (sm.v * 3.6).toFixed(0);
+    $('race-hud-time').textContent = `${sm.time.toFixed(2)} / ${T.toFixed(2)} s`;
     if (document.activeElement !== seek) seek.value = String(Math.round((sm.time / T) * SLIDER_STEPS));
     info();
   };
@@ -258,7 +268,10 @@ export function mountRace(root: HTMLElement): void {
     b.addEventListener('click', () => void show(b.dataset.raceCircuit as CircuitId)),
   );
   root.querySelectorAll<HTMLButtonElement>('[data-race-view]').forEach((b) =>
-    b.addEventListener('click', () => viewer?.selectView(b.dataset.raceView as CameraView)),
+    b.addEventListener('click', () => {
+      viewer?.selectView(b.dataset.raceView as CameraView);
+      root.querySelectorAll('[data-race-view]').forEach((x) => x.classList.toggle('active', x === b));
+    }),
   );
   root.querySelectorAll<HTMLButtonElement>('[data-race-line]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -277,6 +290,47 @@ export function mountRace(root: HTMLElement): void {
     sound.click(playing ? 'pause' : 'play');
     setPlaying(!playing);
   });
+  // 전체 화면: Fullscreen API, 거부·미지원(예: iPhone Safari)이면 창 안에서 화면을 꽉 채우는 확대 보기로 대신한다
+  const stage = $('race-stage');
+  const fsBtn = $<HTMLButtonElement>('race-fs');
+  const isFs = (): boolean => document.fullscreenElement === stage || stage.classList.contains('pseudo-fs');
+  const syncFs = (): void => {
+    const on = isFs();
+    stage.classList.toggle('is-fs', on);
+    fsBtn.textContent = on ? '✕ 전체 화면 끝내기' : '⛶ 전체 화면';
+    document.body.classList.toggle('no-scroll', stage.classList.contains('pseudo-fs'));
+  };
+  const toggleFs = async (): Promise<void> => {
+    if (isFs()) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      stage.classList.remove('pseudo-fs');
+    } else if (stage.requestFullscreen && document.fullscreenEnabled) {
+      try {
+        await stage.requestFullscreen();
+      } catch {
+        stage.classList.add('pseudo-fs');
+      }
+    } else stage.classList.add('pseudo-fs');
+    syncFs();
+  };
+  fsBtn.addEventListener('click', () => void toggleFs());
+  document.addEventListener('fullscreenchange', syncFs);
+  // 단축키 (레이스 탭이 보일 때만): 스페이스 = 재생/일시정지, F = 전체 화면, Esc = 확대 보기 끝내기
+  document.addEventListener('keydown', (e) => {
+    if (root.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target as HTMLElement | null;
+    if (t && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(t.tagName)) return; // 입력·버튼에 포커스가 있으면 브라우저 기본 동작에 맡김
+    if (e.code === 'Space' && !playBtn.disabled) {
+      e.preventDefault();
+      playBtn.click();
+    } else if (e.code === 'KeyF') {
+      e.preventDefault();
+      void toggleFs();
+    } else if (e.code === 'Escape' && stage.classList.contains('pseudo-fs')) {
+      stage.classList.remove('pseudo-fs');
+      syncFs();
+    }
+  });
   $<HTMLInputElement>('race-mute').addEventListener('change', (e) => sound.setMuted((e.target as HTMLInputElement).checked));
   $<HTMLInputElement>('race-vol').addEventListener('input', (e) => sound.setVolume(Number((e.target as HTMLInputElement).value) / 100));
   resetBtn.addEventListener('click', () => {
@@ -292,6 +346,7 @@ export function mountRace(root: HTMLElement): void {
   // 탭이 숨겨지거나(main.ts 가 hidden 을 붙임) 브라우저 창이 숨겨지면 재생을 멈춘다
   new MutationObserver(() => {
     if (root.hidden && playing) setPlaying(false);
+    if (root.hidden && isFs()) void toggleFs(); // 다른 탭으로 가면 전체 화면을 끝낸다
     if (!root.hidden && setupPending) applySetup(getSharedSetup());
   }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
   document.addEventListener('visibilitychange', () => {

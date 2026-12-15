@@ -360,6 +360,48 @@ def frames(pts):
     return normals, curv
 
 
+KERB_GAP_FILL = 12.0  # 연석 사이 이보다 짧은 빈틈(m)은 이어 붙인다 (가정값)
+KERB_MIN_RUN = 8.0  # 이보다 짧은 연석 조각(m)은 없앤다 (가정값)
+
+
+def smooth_mask(pts, flags):
+    """
+    연석 위치(점별 참/거짓)를 다듬는다: 곡률이 문턱값 근처에서 흔들려 연석이 띄엄띄엄 끊기던 것을 막는다.
+    닫힌 고리에서 KERB_GAP_FILL m 보다 짧은 빈틈은 메우고, 그 뒤 KERB_MIN_RUN m 보다 짧은 조각은 지운다.
+    """
+    n = len(pts)
+    seg = [math.dist(pts[i][:2], pts[(i + 1) % n][:2]) for i in range(n)]
+
+    def runs(f, val):
+        if all(x == val for x in f):
+            return []
+        start = next(i for i in range(n) if f[i] != val)  # val 이 아닌 곳에서 시작해 고리를 돈다
+        out, i, k = [], start, 0
+        while k < n:
+            if f[i] == val:
+                r = []
+                while f[i] == val and k < n:
+                    r.append(i)
+                    i = (i + 1) % n
+                    k += 1
+                out.append(r)
+            else:
+                i = (i + 1) % n
+                k += 1
+        return out
+
+    f = list(flags)
+    for r in runs(f, False):
+        if sum(seg[i] for i in r) < KERB_GAP_FILL:
+            for i in r:
+                f[i] = True
+    for r in runs(f, True):
+        if sum(seg[i] for i in r) < KERB_MIN_RUN:
+            for i in r:
+                f[i] = False
+    return f
+
+
 FOLD_LIMIT = 0.95  # 띠 바깥 거리 × 곡률 상한 (가정값: 1 이면 곡률 중심에서 접힘. 0.8·0.6 은 띠가 너무 줄어 잔디가 비쳐 보였다)
 
 
@@ -677,11 +719,13 @@ def build(track_id: str = "monza"):
     # 연석: 반지름 150 m 보다 급한 코너의 안쪽 (왼쪽으로 돌면 왼쪽 가장자리)
     tight = lambda i: abs(curv[i]) > 1 / 150  # noqa: E731
     kerb_w = 1.2
+    kerb_l = smooth_mask(pts, [tight(i) and curv[i] > 0 for i in range(len(pts))])
+    kerb_r = smooth_mask(pts, [tight(i) and curv[i] < 0 for i in range(len(pts))])
     objs.append(
-        strip("Track_Kerbs_L", pts, normals, lambda i: wl(i), lambda i: wl(i) + kerb_w, 0.02, red, lambda i: tight(i) and curv[i] > 0, white, 1)
+        strip("Track_Kerbs_L", pts, normals, lambda i: wl(i), lambda i: wl(i) + kerb_w, 0.02, red, lambda i: kerb_l[i], white, 1)
     )
     objs.append(
-        strip("Track_Kerbs_R", pts, normals, lambda i: wr(i) - kerb_w, lambda i: wr(i), 0.02, red, lambda i: tight(i) and curv[i] < 0, white, 1)
+        strip("Track_Kerbs_R", pts, normals, lambda i: wr(i) - kerb_w, lambda i: wr(i), 0.02, red, lambda i: kerb_r[i], white, 1)
     )
 
     # 출발선 (데이터 첫 점)

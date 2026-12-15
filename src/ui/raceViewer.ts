@@ -28,7 +28,7 @@ import { followAlpha } from '../race/timing';
 import type { HeightField } from '../race/heightField';
 import { prepareTrack } from './circuitScene';
 import { clipCamera } from '../race/cameraClip';
-import { guideDashes, type GuideKind } from '../race/guide';
+import { guideDashes, guideNudge, type GuideKind } from '../race/guide';
 import { CORNERS, wheelTravel, type Corner } from '../race/suspension';
 import { SuspensionRig } from './suspensionRig';
 import type { LapResult } from '../physics/lapsim';
@@ -304,6 +304,13 @@ export class RaceViewer {
   /** 달릴 수 있는 표면 맨 위 (도로 + 도로 위 표시) */
   surfaceAt = (x: number, z: number): number | null => this.surfaceField?.heightAt(x, z) ?? null;
 
+  /** 물리 좌표 (x, y) 가 연석·흰 선 같은 도로 위 표시가 없는 맨 노면인지 (표시는 노면보다 DECAL_MIN 이상 높다) */
+  private onBareRoad = (x: number, y: number): boolean => {
+    const g = this.groundAt(x, -y);
+    const s = this.surfaceAt(x, -y);
+    return g !== null && (s === null || s - g < 0.002); // 0.002 m: 표시 최소 높이 0.004 m 의 절반 (가정값)
+  };
+
   /** 주행 가이드 보이기 */
   setGuide(on: boolean): void {
     this.guideOn = on;
@@ -324,9 +331,11 @@ export class RaceViewer {
       for (const p of d.points) {
         const nx = -Math.sin(p.heading);
         const ny = Math.cos(p.heading);
+        // 연석·흰 선 위로 걸치지 않게 맨 노면 안쪽으로 조금 민다 (표시만, src/race/guide.ts guideNudge)
+        const d = guideNudge(p.x, p.y, nx, ny, GUIDE_WIDTH / 2, this.onBareRoad);
         for (const side of [-1, 1]) {
-          const x = p.x + (side * GUIDE_WIDTH * nx) / 2;
-          const y = p.y + (side * GUIDE_WIDTH * ny) / 2;
+          const x = p.x + d * nx + (side * GUIDE_WIDTH * nx) / 2;
+          const y = p.y + d * ny + (side * GUIDE_WIDTH * ny) / 2;
           const h = this.surfaceAt(x, -y) ?? this.groundAt(x, -y) ?? lap.track.z?.[0] ?? 0;
           pos.push(x, h + GUIDE_LIFT + p.up, -y);
           col.push(c.r, c.g, c.b);

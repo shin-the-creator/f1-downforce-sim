@@ -134,3 +134,25 @@ export function guideDashes(lap: LapResult, carS: number, opt: GuideOptions = GU
   }
   return out;
 }
+
+/** 가이드 조각을 옆으로 밀어 볼 최대 거리 (m). 가정값: 연석 폭(1.2 m)보다 작게, 흰 선(폭 0.25 m + 0.1 m)과 조각 반폭을 비킬 만큼 */
+export const GUIDE_NUDGE_MAX = 0.8;
+/** 옆으로 미는 간격 (m). 가정값 */
+export const GUIDE_NUDGE_STEP = 0.05;
+
+/**
+ * 가이드 조각 한 단면을 옆으로 얼마나 밀지 (m, 왼쪽 법선 (nx, ny) 방향 +).
+ * 주행선이 노면 가장자리에 붙는 코너에서 폭 GUIDE_WIDTH 조각의 한쪽 끝이 연석·흰 선 위로 올라가 겹쳐 보였다.
+ * clean(x, y) 가 양 끝 모두 참(맨 노면)이 되는 가장 작은 이동을 고른다. 그런 자리가 GUIDE_NUDGE_MAX 안에 없으면 0 (그대로).
+ * 화면 표시만 바꾸며 주행선·물리·랩타임은 그대로다.
+ */
+export function guideNudge(x: number, y: number, nx: number, ny: number, halfW: number, clean: (x: number, y: number) => boolean): number {
+  const ok = (d: number) => clean(x + (d - halfW) * nx, y + (d - halfW) * ny) && clean(x + (d + halfW) * nx, y + (d + halfW) * ny);
+  if (ok(0)) return 0;
+  for (let k = 1; k * GUIDE_NUDGE_STEP <= GUIDE_NUDGE_MAX + 1e-9; k++) {
+    const d = k * GUIDE_NUDGE_STEP;
+    if (ok(-d)) return -d;
+    if (ok(d)) return d;
+  }
+  return 0;
+}

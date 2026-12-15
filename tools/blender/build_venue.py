@@ -213,6 +213,10 @@ def face_up_to_terrain(obj, terrain):
     return len(flip)
 
 
+WATER_STEP = 1.0  # 물 윗면 노출 비율 표본 간격 m (가정값)
+WATER_MIN_VISIBLE = 0.5  # 물 윗면이 이 비율 이상 지면 위로 드러날 때만 만든다 (가정값)
+
+
 def point_in_poly(x, y, poly):
     inside = False
     j = len(poly) - 1
@@ -780,7 +784,22 @@ def build(track_id: str):
                     zmin = min(ground(x, y) for x, y in poly)
                     if zmin < 0.5:  # 바다 높이의 물(항구 등)은 바다 면이 이미 있으므로 뺀다
                         continue
-                    B["water"].prism(poly, zmin - 0.15, [zmin + 0.15] * len(poly))
+                    top = zmin + 0.15
+                    # 물 윗면이 실제로 지면 위로 드러나는 비율 (WATER_STEP m 격자 표본). 경사지·트랙 주변 깎인 땅에서는
+                    # 대부분 지면에 묻히고 일부만 가는 조각으로 삐져나와(예: 모나코 Three (393, 6, −323) 부근) 파란 쐐기처럼 보였다.
+                    # 드러나는 비율이 WATER_MIN_VISIBLE 보다 작으면 물 웅덩이로 보이지 않으므로 만들지 않는다
+                    xs_, ys_ = [x for x, _ in poly], [y for _, y in poly]
+                    samples = [
+                        (min(xs_) + (i_ + 0.5) * WATER_STEP, min(ys_) + (j_ + 0.5) * WATER_STEP)
+                        for i_ in range(int((max(xs_) - min(xs_)) / WATER_STEP) + 1)
+                        for j_ in range(int((max(ys_) - min(ys_)) / WATER_STEP) + 1)
+                    ]
+                    samples = [q for q in samples if point_in_poly(q[0], q[1], poly)] or list(poly)
+                    vis = sum(1 for x, y in samples if ground(x, y) < top - 0.02) / len(samples)
+                    if vis < WATER_MIN_VISIBLE:
+                        counts["water_hidden"] = counts.get("water_hidden", 0) + 1
+                        continue
+                    B["water"].prism(poly, zmin - 0.15, [top] * len(poly))
             continue
         # ── 부두 ──
         if t.get("man_made") in ("pier", "breakwater"):

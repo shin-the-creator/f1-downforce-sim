@@ -560,7 +560,7 @@ APRON_SKIRT = 0.1  # 에이프런 바깥 가장자리 세로 면을 지면보다
 APRON_MIN_W = 0.3  # 이보다 좁은 단면은 만들지 않는다 m (가정값)
 
 
-def edge_apron(name, pts, normals, inner, ground, box, mat):
+def edge_apron(name, pts, normals, inner, ground, box, mat, tile=None):
     """
     방호벽 바깥 ~ 지형 경계를 채우는 비주행용 콘크리트 띠 (가정 구조, 실제 부두 모양 자료 없음).
     원인: make_ground 가 트랙 주변 지면을 노면 − 0.3 m 이하로 깎는데, 이 구간은 노면이 해발 0.3~0.4 m 라 깎인 지면이 해발 약 −0.07~0.2 m,
@@ -607,6 +607,15 @@ def edge_apron(name, pts, normals, inner, ground, box, mat):
         if j in ring:
             bm.faces.new((ring[i][0], ring[j][0], ring[j][1], ring[i][1]))
     edge = mesh_object(name + "_Edge", bm, mat)
+    if tile:
+        # 지형(Terrain)과 같은 재질을 쓸 때: 지형과 똑같이 위에서 투영한 UV (x / tile, y / tile) 로 덮어써
+        # 질감 무늬가 경계에서 지형과 이어지게 한다 (build_terrain 의 planar_uv(tile) 과 같은 규칙)
+        for o in (obj, edge):
+            me = o.data
+            uvl = me.uv_layers[0] if me.uv_layers else me.uv_layers.new()
+            for loop in me.loops:
+                co = me.vertices[loop.vertex_index].co
+                uvl.data[loop.index].uv = (co.x / tile, co.y / tile)
     print(f"{name}: 단면 {sum(1 for w in width if w > 0)}개, 폭 {min((w for w in width if w > 0), default=0):.2f}~{max(width):.2f} m")
     return obj, edge
 
@@ -940,7 +949,7 @@ def build(track_id: str = "monza"):
                     rw["note"] = "옹벽 — 가정 구조 (가까운 두 구간 높이 차를 막음)"
                     objs.append(rw)
             if track_id == "monaco":
-                objs.extend(edge_apron("Track_Apron_R", pts, normals, lambda i: wr(i) - kerb_w - 0.6, g_fn, APRON_BOX_MONACO, asphalt))
+                objs.extend(edge_apron("Track_Apron_R", pts, normals, lambda i: wr(i) - kerb_w - 0.6, g_fn, APRON_BOX_MONACO, grass, tile=gtile))
         objs.append(fence_strip("Catch_Fence_R", pts, normals, lambda i: wr(i) - kerb_w - 0.45, 1.0, 3.0, fence_mat, open_air))
 
     # 상설 서킷: 코너 바깥쪽 런오프(포장) + 자갈밭 — 위치·폭은 가정 (실제 배치 데이터 없음)

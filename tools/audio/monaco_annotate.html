@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모나코 녹음 사건 기록</title>
+<!--
+  임시 주석 도구: 모나코 온보드 녹음을 들으며 코너 사건 시각을 사람이 직접 기록한다.
+  - 앱·배포 사이트와 무관하다. 음원은 복사·변경하지 않고 public/audio/onboard_monaco.mp3 를 그대로 읽는다.
+  - 코너를 자동으로 추측하거나 시뮬레이션 사건과 짝짓지 않는다. 비워 둔 항목은 null 로 내보낸다.
+-->
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --mute:#666; --line:#ddd; --acc:#0b62c4; --row:#f6f8fb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181c; --fg:#eaeaea; --mute:#9aa; --line:#333; --acc:#5aa2ff; --row:#1f2329; } }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; max-width:980px; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  ol.help { color:var(--mute); padding-left:20px; margin:0 0 12px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--line); background:var(--row); color:var(--fg); border-radius:6px; cursor:pointer; }
+  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); }
+  #seek { flex:1; min-width:200px; }
+  #now { font-variant-numeric:tabular-nums; min-width:150px; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 4px; text-align:left; vertical-align:middle; }
+  td input[type=number] { width:90px; font:inherit; }
+  td input[type=text] { width:100%; box-sizing:border-box; font:inherit; }
+  td select { font:inherit; }
+  #msg { color:var(--mute); min-height:1.5em; }
+  pre { background:var(--row); padding:8px; overflow:auto; max-height:240px; font-size:12px; }
+  @media (max-width:640px) { th.memo, td.memo { display:none; } }
+</style>
+</head>
+<body>
+<h1>모나코 온보드 녹음 · 코너 사건 시각 기록</h1>
+<ol class="help">
+  <li>저장소 루트에서 <code>npx vite --port 5173</code> 을 실행하고 <code>http://localhost:5173/f1-downforce-sim/tools/audio/monaco_annotate.html</code> 을 연다. 녹음이 안 불러와지면 아래 "녹음 파일 직접 고르기"로 <code>public/audio/onboard_monaco.mp3</code> 를 고른다.</li>
+  <li>재생하며 들어 본다. 슬라이더로 옮기거나 ←/→ 키로 1초(Shift 는 0.1초) 이동한다. Space 로 재생/일시정지.</li>
+  <li>사건이 들리는 순간에 그 줄의 "지금 시각" 버튼을 누른다. 숫자 칸에서 직접 고쳐도 된다.</li>
+  <li>확신도(높음·보통·낮음)와 메모를 적는다. 모르는 사건은 비워 둔다 (추측해서 채우지 않는다).</li>
+  <li>"▶ 2초 전부터" 로 기록한 시각을 다시 들어 확인한다.</li>
+  <li>"JSON 내보내기" 로 파일을 저장한다. 입력은 이 브라우저에 임시 저장되지만, 꼭 내보내 두자.</li>
+</ol>
+
+<div class="bar">
+  <button id="play" class="primary">▶ 재생</button>
+  <input id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="녹음 위치">
+  <span id="now">0.00 / 0.00 s</span>
+</div>
+<div class="bar">
+  <button data-jump="-5">−5 s</button><button data-jump="-1">−1 s</button><button data-jump="-0.1">−0.1 s</button>
+  <button data-jump="0.1">+0.1 s</button><button data-jump="1">+1 s</button><button data-jump="5">+5 s</button>
+  <label>녹음 파일 직접 고르기 <input id="file" type="file" accept="audio/*"></label>
+</div>
+<div id="msg"></div>
+
+<table>
+  <thead><tr><th>사건</th><th>녹음 시각 (s)</th><th></th><th>확신도</th><th class="memo">메모</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<div class="bar">
+  <button id="export" class="primary">JSON 내보내기</button>
+  <button id="clear">모두 지우기</button>
+</div>
+<pre id="preview"></pre>
+
+<audio id="audio" preload="auto" src="../../public/audio/onboard_monaco.mp3"></audio>
+<script>
+// 기록할 사건 (사용자 요청 목록). 시각은 비워 두고 시작한다
+const EVENTS = [
+  ['rec_lap_start', '녹음 속 랩 시작 지점 (출발·결승선 통과 등)'],
+  ['rec_lap_end', '녹음 속 랩 끝 지점'],
+  ['mirabeau', '미라보 (제동 시작)'],
+  ['hairpin', '헤어핀 (제동 시작)'],
+  ['portier', '포르티에 (제동 시작)'],
+  ['tunnel_chicane', '터널 출구 시케인 (제동 시작)'],
+  ['tabac', '타박 (제동 시작)'],
+  ['pool', '수영장 (첫 제동 시작)'],
+  ['rascasse', '라스카스 (제동 시작)'],
+];
+const KEY = 'monaco_annotate_v1';
+const audio = document.getElementById('audio');
+const seek = document.getElementById('seek');
+const now = document.getElementById('now');
+const playBtn = document.getElementById('play');
+const msg = document.getElementById('msg');
+let source = 'public/audio/onboard_monaco.mp3';
+
+const blank = () => Object.fromEntries(EVENTS.map(([id]) => [id, { t: null, confidence: null, note: '' }]));
+let data = blank();
+try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) data = { ...blank(), ...s }; } catch (e) { /* 저장소를 못 쓰면 무시 */ }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 무시 */ } render(); };
+
+const fmt = (t) => (t == null ? '' : t.toFixed(2));
+const rows = document.getElementById('rows');
+function build() {
+  rows.innerHTML = '';
+  for (const [id, label] of EVENTS) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${label}</td>
+      <td><input type="number" step="0.01" min="0" data-id="${id}" data-f="t" placeholder="미기록"></td>
+      <td><button data-mark="${id}">지금 시각</button> <button data-hear="${id}">▶ 2초 전부터</button> <button data-del="${id}">비우기</button></td>
+      <td><select data-id="${id}" data-f="confidence"><option value="">-</option><option value="high">높음</option><option value="medium">보통</option><option value="low">낮음</option></select></td>
+      <td class="memo"><input type="text" data-id="${id}" data-f="note" placeholder="들은 소리 등"></td>`;
+    rows.appendChild(tr);
+  }
+}
+function render() {
+  for (const el of rows.querySelectorAll('[data-f]')) {
+    const v = data[el.dataset.id][el.dataset.f];
+    if (document.activeElement !== el) el.value = el.dataset.f === 't' ? fmt(v) : (v ?? '');
+  }
+  document.getElementById('preview').textContent = JSON.stringify(exportObj(), null, 1);
+}
+function exportObj() {
+  return {
+    tool: 'tools/audio/monaco_annotate.html',
+    audio: source,
+    audio_duration_s: isFinite(audio.duration) ? +audio.duration.toFixed(3) : null,
+    note: '사용자가 직접 들으며 기록한 값. 비어 있는(null) 항목은 확인하지 못한 사건이다.',
+    exported_at: new Date().toISOString(),
+    events: EVENTS.map(([id, label]) => ({ id, label, rec_s: data[id].t, confidence: data[id].confidence, note: data[id].note })),
+  };
+}
+
+rows.addEventListener('input', (e) => {
+  const el = e.target; if (!el.dataset.f) return;
+  const d = data[el.dataset.id];
+  if (el.dataset.f === 't') { const v = parseFloat(el.value); d.t = el.value === '' || !isFinite(v) ? null : Math.max(0, v); }
+  else if (el.dataset.f === 'confidence') d.confidence = el.value || null;
+  else d.note = el.value;
+  save();
+});
+rows.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.mark) { data[b.dataset.mark].t = +audio.currentTime.toFixed(2); msg.textContent = `기록: ${b.dataset.mark} = ${fmt(data[b.dataset.mark].t)} s`; save(); }
+  if (b.dataset.del) { data[b.dataset.del] = { t: null, confidence: null, note: '' }; save(); }
+  if (b.dataset.hear) { const t = data[b.dataset.hear].t; if (t == null) { msg.textContent = '먼저 시각을 기록하세요.'; return; } audio.currentTime = Math.max(0, t - 2); audio.play(); }
+});
+
+const tick = () => {
+  const d = isFinite(audio.duration) ? audio.duration : 0;
+  now.textContent = `${audio.currentTime.toFixed(2)} / ${d.toFixed(2)} s`;
+  if (d && document.activeElement !== seek) seek.value = String(Math.round((audio.currentTime / d) * 1000));
+  playBtn.textContent = audio.paused ? '▶ 재생' : '⏸ 일시정지';
+};
+setInterval(tick, 50);
+const toggle = () => (audio.paused ? audio.play() : audio.pause());
+playBtn.onclick = toggle;
+seek.addEventListener('input', () => { if (isFinite(audio.duration)) audio.currentTime = (seek.value / 1000) * audio.duration; });
+const jump = (s) => { audio.currentTime = Math.min(Math.max(0, audio.currentTime + s), audio.duration || 0); };
+document.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => jump(+b.dataset.jump)));
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, select, textarea')) return;
+  if (e.code === 'Space') { e.preventDefault(); toggle(); }
+  if (e.code === 'ArrowLeft') jump(e.shiftKey ? -0.1 : -1);
+  if (e.code === 'ArrowRight') jump(e.shiftKey ? 0.1 : 1);
+});
+audio.addEventListener('error', () => { msg.textContent = '녹음을 불러오지 못했습니다. "녹음 파일 직접 고르기"로 public/audio/onboard_monaco.mp3 를 고르세요.'; });
+audio.addEventListener('loadedmetadata', () => { msg.textContent = `녹음 불러옴: ${audio.duration.toFixed(2)} s`; render(); });
+document.getElementById('file').onchange = (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  source = f.name; audio.src = URL.createObjectURL(f);
+};
+document.getElementById('export').onclick = () => {
+  const blob = new Blob([JSON.stringify(exportObj(), null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'monaco_events.json'; a.click();
+  msg.textContent = 'monaco_events.json 을 내보냈습니다.';
+};
+document.getElementById('clear').onclick = () => { if (confirm('기록을 모두 지울까요?')) { data = blank(); save(); } };
+build(); render();
+</script>
+</body>
+</html>

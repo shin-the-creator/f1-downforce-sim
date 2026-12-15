@@ -572,7 +572,9 @@ def build(track_id: str = "monza"):
 
     objs = []
     # 폭 방향 1 m 칸 (가정값: 급한 코너 안쪽 비틀림을 줄일 만큼 잘게, 삼각형 수는 약 10배)
-    objs.append(strip("Track_Asphalt", pts, normals, wr, wl, 0.0, asphalt, uv=(4.0, 4.0), lat_step=1.0))
+    # 노면 폭 방향 1 m 분할(가정값)은 모나코 비틀림 수정용(9eb5ef2: 시가지 서킷 GLB 만 다시 만들고 몬차는 그대로 둠).
+    # 몬차는 넓고 완만한 코너라 비틀림 문제가 없어, 그때 의도대로 나누지 않는다 (몬차 GLB 를 다시 만들 때 노면 삼각형 15배 증가 방지)
+    objs.append(strip("Track_Asphalt", pts, normals, wr, wl, 0.0, asphalt, uv=(4.0, 4.0), lat_step=1.0 if cfg["barriers"] else None))
     line_w = 0.25
     objs.append(strip("Track_Line_L", pts, normals, lambda i: wl(i) - line_w - 0.1, lambda i: wl(i) - 0.1, 0.006, white))
     objs.append(strip("Track_Line_R", pts, normals, lambda i: wr(i) + 0.1, lambda i: wr(i) + line_w + 0.1, 0.006, white))

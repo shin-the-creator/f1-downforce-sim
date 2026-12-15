@@ -492,7 +492,7 @@ def build(track_id: str):
     reset_scene()
     raw = read_centerline(cfg["csv"], cfg["z"])
     terr = read_terrain(cfg["terrain"])
-    ground, nearest = make_ground(raw, terr)
+    ground, nearest = make_ground(raw, terr, smooth_other=cfg["barriers"])
     # 지형 메시는 격자(시가지 5 m, 그 밖 10 m: build_track.py) 꼭짓점 사이를 평면으로 잇는다.
     # 가파른 비탈에서는 그 면이 ground(x, y) 보다 낮을 수 있어, 소품을 칸 네 꼭짓점 중 가장 낮은 곳에 맞춰 뜨지 않게 한다
     g_step = 5.0 if cfg["barriers"] else 10.0

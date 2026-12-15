@@ -123,7 +123,7 @@ OTHER_SECTION_M = 80.0
 GROUND_DROP = 0.4
 
 
-def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
+def make_ground(raw_pts, t, carve_in=8.0, blend=32.0, smooth_other=False):
     """
     지면 높이 함수 ground(x, y) 를 만든다 (지형 메시·건물·나무가 모두 이 함수를 쓴다).
       트랙 가장자리 + carve_in 안쪽: 노면보다 0.3 m 아래 (노면이 지형에 묻히지 않게)
@@ -164,8 +164,16 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
         p, _, d = nearest_i(x, y)
         return p, d
 
-    def other_low(x, y, i0):
-        """i0 와 다른 구간 중 (x, y) 를 깎는 범위 안에 둔 점들의 노면 −0.3 m 최솟값 (없으면 None)"""
+    def other_low(x, y, i0, z_raw):
+        """
+        i0 와 다른 구간(트랙 거리 OTHER_SECTION_M 넘게 떨어진 점)이 (x, y) 에 요구하는 가장 낮은 지면 높이 (없으면 None).
+          그 구간 깎는 범위 안: 그 구간 노면 −GROUND_DROP
+          그 바깥 blend m 동안: 그 높이 → z_raw(원래 지형)로 부드럽게 (smoothstep). 가장 가까운 구간과 같은 폭·같은 식이라,
+          가장 가까운 구간이 바뀌는 자리에서도 min(두 구간 값) 이 양쪽에서 같아 지면이 이어진다.
+        smooth_other=False 면 예전 방식(깎는 범위 안에서만 낮춤): 몬차 자산을 바꾸지 않으려고 시가지 서킷(옹벽 있는 곳)만 켠다
+        예전에는 깎는 범위 경계에서 바로 z_here 로 바뀌어, 높이가 다른 두 구간 사이 지면에 수십 m 단차가 생겼고
+        그 사이 OSM 도로가 벽처럼 꺾였다 (모나코 5 m 구간 경사 100% 이상 76곳)
+        """
         low = None
         cx, cy = int(x // cell), int(y // cell)
         for dx in (-1, 0, 1):
@@ -174,9 +182,18 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
                     k = abs(i - i0)
                     if min(k, n - k) <= gap_idx:
                         continue
-                    if math.hypot(p[0] - x, p[1] - y) < max(p[2], p[3]) + 1.2 + carve_in:
-                        z = p[4] - GROUND_DROP
-                        low = z if low is None else min(low, z)
+                    inner = max(p[2], p[3]) + 1.2 + carve_in
+                    dd = math.hypot(p[0] - x, p[1] - y)
+                    if dd >= inner + (blend if smooth_other else 0.0):
+                        continue
+                    zo = p[4] - GROUND_DROP
+                    if dd < inner:
+                        z = zo
+                    else:
+                        w = (dd - inner) / blend
+                        w = w * w * (3 - 2 * w)  # smoothstep
+                        z = zo * (1 - w) + z_raw * w
+                    low = z if low is None else min(low, z)
         return low
 
     def seg_z(x, y, i0):
@@ -195,6 +212,7 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
     def ground(x, y):
         zt = sample_terrain(t, x, y)
         z = zt if zt is not None else -1.0
+        z_raw = z
         p, i0, d = nearest_i(x, y)
         if p is not None:
             half = max(p[2], p[3]) + 1.2
@@ -206,7 +224,7 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
                     w = (d - half - carve_in) / blend
                     w = w * w * (3 - 2 * w)  # smoothstep
                     z = ztrack * (1 - w) + z * w
-            low = other_low(x, y, i0)
+            low = other_low(x, y, i0, z_raw)
             if low is not None and low < z:
                 z = low
         return z
@@ -251,10 +269,10 @@ def retaining_wall(name, pts, normals, offset, ground, mat, thick=0.3, min_drop=
     return mesh_object(name, bm, mat)
 
 
-def build_terrain(name, raw_pts, t, mat, step=10.0, tile=20.0):
+def build_terrain(name, raw_pts, t, mat, step=10.0, tile=20.0, smooth_other=False):
     """지형 메시: 지형 격자를 step 간격으로 보간 + 트랙 주변 깎기 (make_ground). 질감은 위에서 투영(tile m 마다 반복)"""
     nx, ny, x0, y0, gstep, _ = t
-    ground, _ = make_ground(raw_pts, t)
+    ground, _ = make_ground(raw_pts, t, smooth_other=smooth_other)
     mx, my = int((nx - 1) * gstep / step) + 1, int((ny - 1) * gstep / step) + 1
     bm = bmesh.new()
     verts = [[bm.verts.new((x0 + i * step, y0 + j * step, ground(x0 + i * step, y0 + j * step))) for i in range(mx)] for j in range(my)]
@@ -691,7 +709,7 @@ def build(track_id: str = "monza"):
     if cfg["terrain"].exists():
         terr = read_terrain(cfg["terrain"])
         # 시가지 서킷: 방호벽 바로 바깥이 가파른 언덕이라 10 m 격자 삼각형이 노면 옆 보도로 솟아 나옴 → 5 m 격자 (가정값)
-        objs.append(build_terrain("Terrain", raw, terr, grass, step=5.0 if cfg["barriers"] else 10.0, tile=gtile))
+        objs.append(build_terrain("Terrain", raw, terr, grass, step=5.0 if cfg["barriers"] else 10.0, tile=gtile, smooth_other=cfg["barriers"]))
         if any(v is None for row in terr[5] for v in row):
             sea = material("Sea", "#1f5f8b", 0.15)
             nxg, nyg, gx0, gy0, gs, _ = terr
@@ -728,7 +746,7 @@ def build(track_id: str = "monza"):
         objs.append(fence_strip("Catch_Fence_L", pts, normals, lambda i: wl(i) + kerb_w + 0.45, 1.0, 3.0, fence_mat, open_air))
         # 옹벽: 가까운 다른 구간 때문에 지면을 낮춘 곳에서 높은 도로 가장자리 아래를 막는다 (방호벽 바깥면 위치)
         if cfg["terrain"].exists():
-            g_fn, _ = make_ground(raw, read_terrain(cfg["terrain"]))
+            g_fn, _ = make_ground(raw, read_terrain(cfg["terrain"]), smooth_other=cfg["barriers"])
             for nm, off in (("L", lambda i: wl(i) + kerb_w + 0.6), ("R", lambda i: wr(i) - kerb_w - 0.6)):
                 rw = retaining_wall(f"Retaining_Wall_{nm}", pts, normals, off, g_fn, barrier)
                 if rw:
@@ -738,7 +756,7 @@ def build(track_id: str = "monza"):
 
     # 상설 서킷: 코너 바깥쪽 런오프(포장) + 자갈밭 — 위치·폭은 가정 (실제 배치 데이터 없음)
     if cfg["runoff"] and cfg["terrain"].exists():
-        ground, _ = make_ground(raw, terr)
+        ground, _ = make_ground(raw, terr, smooth_other=cfg["barriers"])
         n = len(pts)
         # 반지름 250 m 보다 급한 코너의 바깥쪽, 앞뒤 60 m (점 24개) 까지 넓혀 제동 구간도 포함
         outside_r = [False] * n

@@ -13,6 +13,7 @@ Overpass API 로 서킷 주변의 건물·관중석·도로·숲·물·울타리
 """
 
 import json
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -38,6 +39,7 @@ QUERY = """
   way["landuse"~"forest|grass|meadow|recreation_ground|construction"]({b});
   way["natural"~"wood|water|scrub|beach|coastline"]({b});
   relation["natural"~"wood|water"]({b});
+  relation["landuse"~"forest|grass|meadow"]({b});
   way["leisure"~"park|stadium|track|pitch|marina|swimming_pool"]({b});
   way["barrier"]({b});
   way["man_made"~"pier|breakwater|grandstand"]({b});
@@ -64,7 +66,9 @@ def fetch(q):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, (s, w, n, e) in BBOX.items():
+    # 인자로 서킷을 고르면 그 서킷만 다시 받는다 (예: python tools/fetch_osm.py monza)
+    names = sys.argv[1:] or list(BBOX)
+    for name, (s, w, n, e) in ((k, BBOX[k]) for k in names):
         res, url = fetch(QUERY.format(b=f"{s},{w},{n},{e}"))
         res["_fetched_from"] = url
         res["_bbox"] = [s, w, n, e]

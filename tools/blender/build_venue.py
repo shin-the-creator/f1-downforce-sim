@@ -53,26 +53,61 @@ ROAD_WIDTH = {
 }
 PIT_NAMES = ("pit", "stand", "box")  # 피트 레인 이름에 들어가는 말 (Pit Lane, Voie des stands …)
 WALL = {"wall": (2.0, 0.3), "retaining_wall": (2.0, 0.4), "fence": (2.0, 0.05), "guard_rail": (0.8, 0.1), "hedge": (1.5, 0.8)}
-MAX_TREES = 3000
-CONIFER_SHARE = {"monza": 0.4, "monaco": 0.15}  # 침엽수 비율 (가정: 몬차 공원 숲 / 지중해 시가지)
+# 서킷 풍 (사용자가 준 실제 사진을 보고 고른 연출 — 모두 가정값. 위치·높이는 OSM 그대로)
+#   몬차: 서킷을 둘러싼 넓은 공원 숲(빽빽한 활엽수 숲 + 잔디밭) → 숲 나무 간격을 좁히고 활엽수 위주, 수관 색 세 가지
+#   모나코: 지중해 해안 도시 → 파스텔 외벽·덧창·테라코타 지붕, 고층 건물은 유리 외벽·평지붕
+MAX_TREES = {"monza": 12000, "monaco": 3000}
+FOREST_SPACING = {"monza": 14.0, "monaco": 20.0}  # 숲 안 나무 간격 m
+NEAR_TRACK = 60.0  # 트랙에서 이보다 먼 숲 나무는 줄기 없이 가벼운 잎만 (웹 용량, 가정값)
+FAR_TRACK = 150.0  # 이보다 멀면 잎을 사각뿔 두 개(8면)로 (웹 용량, 가정값)
+CONIFER_SHARE = {"monza": 0.15, "monaco": 0.15}  # 침엽수 비율
+TOWER_HEIGHT = 40.0  # 모나코에서 이보다 높은 건물은 고층 건물 외벽 (m)
 STAND_ROOF_GAP = 3.5  # 관중석 맨 뒤 좌석 위 지붕 높이 m (가정)
 STAND_ROOF_MIN_AREA = 150.0  # 이보다 넓은 관중석만 지붕을 씌움 (가정: 작은 관중석은 대개 지붕이 없다)
 CATCH_FENCE_H = 4.0  # 관중석 앞 철망 높이 m (가정)
 
 
-def outer_rings(el, to_xy):
-    """OSM way/relation → 바깥 윤곽 다각형 목록 [(x, y), ...] (닫힌 것만, 마지막 중복점 제거)"""
+def _join(ways):
+    """관계(relation)의 바깥·안쪽 경계는 여러 조각(way)으로 나뉘어 있을 수 있다 → 끝점이 맞는 것끼리 이어 닫힌 고리로"""
+    segs = [[(p["lat"], p["lon"]) for p in g] for g in ways if len(g) >= 2]
     rings = []
+    while segs:
+        ring = segs.pop(0)
+        changed = True
+        while ring[0] != ring[-1] and changed:
+            changed = False
+            for k, sg in enumerate(segs):
+                if sg[0] == ring[-1]:
+                    ring += sg[1:]
+                elif sg[-1] == ring[-1]:
+                    ring += sg[-2::-1]
+                elif sg[-1] == ring[0]:
+                    ring = sg[:-1] + ring
+                elif sg[0] == ring[0]:
+                    ring = sg[:0:-1] + ring
+                else:
+                    continue
+                segs.pop(k)
+                changed = True
+                break
+        if len(ring) >= 4 and ring[0] == ring[-1]:
+            rings.append(ring)
+    return rings
+
+
+def rings_of(el, to_xy, role="outer"):
+    """OSM way/relation → 고리 다각형 목록 [(x, y), ...] (닫힌 것만, 마지막 중복점 제거). role: outer 또는 inner(관계만)"""
     if el["type"] == "way" and "geometry" in el:
-        rings.append(el["geometry"])
+        raw = _join([el["geometry"]]) if role == "outer" else []
     elif el["type"] == "relation":
-        rings += [m["geometry"] for m in el.get("members", []) if m.get("role") == "outer" and "geometry" in m]
-    out = []
-    for g in rings:
-        if len(g) < 4 or (g[0]["lat"], g[0]["lon"]) != (g[-1]["lat"], g[-1]["lon"]):
-            continue
-        out.append([to_xy(p["lat"], p["lon"]) for p in g[:-1]])
-    return out
+        raw = _join([m["geometry"] for m in el.get("members", []) if m.get("role") == role and "geometry" in m])
+    else:
+        raw = []
+    return [[to_xy(lat, lon) for lat, lon in g[:-1]] for g in raw]
+
+
+def outer_rings(el, to_xy):
+    return rings_of(el, to_xy, "outer")
 
 
 def polyline(el, to_xy):
@@ -252,6 +287,17 @@ class MeshBuilder:
             self.bm.faces.new((lo[k1], mid[k1], mid[k]))  # 옆 (위 띠)
             self.bm.faces.new((mid[k], mid[k1], top))  # 위
 
+    def blob(self, x, y, z, scale, rot, sides=6):
+        """가벼운 활엽수 잎 (sides × 2 면): 위아래 뿔 — 트랙에서 먼 숲 안쪽 나무용"""
+        r, zc = 3.0 * scale, z + 5.0 * scale
+        mid = [self.bm.verts.new((x + r * math.cos(rot + 2 * math.pi * k / sides), y + r * math.sin(rot + 2 * math.pi * k / sides), zc)) for k in range(sides)]
+        top = self.bm.verts.new((x, y, zc + 2.8 * scale))
+        bot = self.bm.verts.new((x, y, zc - 2.6 * scale))
+        for k in range(sides):
+            k1 = (k + 1) % sides
+            self.bm.faces.new((mid[k], mid[k1], top))
+            self.bm.faces.new((bot, mid[k1], mid[k]))
+
     def finish(self, name, mat, parent, smooth=False):
         if not self.bm.faces:
             self.bm.free()
@@ -304,6 +350,13 @@ def build(track_id: str):
         "trunk": material("Tree_Trunk", "#5a4330", 0.9),
         "crown": material("Tree_Crown_Conifer", "#28552c", 0.9),
         "crown_broad": material("Tree_Crown_Broadleaf", "#4f8a37", 0.9),
+        "crown_broad2": material("Tree_Crown_Broadleaf_Dark", "#3b6f2c", 0.9),
+        "crown_broad3": material("Tree_Crown_Broadleaf_Light", "#6b9a44", 0.9),
+        "riv_ochre": textured_material("Facade_Riviera_Ochre", tex["riviera_ochre"], 0.8),
+        "riv_salmon": textured_material("Facade_Riviera_Salmon", tex["riviera_salmon"], 0.8),
+        "riv_yellow": textured_material("Facade_Riviera_Yellow", tex["riviera_yellow"], 0.8),
+        "riv_cream": textured_material("Facade_Riviera_Cream", tex["riviera_cream"], 0.8),
+        "tower": textured_material("Facade_Tower", tex["tower"], 0.35, metallic=0.2),
         "water": material("Water", "#2b6f9e", 0.15),
         "pier": material("Pier", "#c2bdb2", 0.8),
         "wall": material("Wall", "#cfcfcf", 0.7),
@@ -313,12 +366,13 @@ def build(track_id: str):
         k: MeshBuilder()
         for k in (
             "buildings_light", "buildings_warm", "buildings_white", "buildings_grey", "stands", "stand_roofs", "stand_steel", "fences",
-            "roads", "pit", "trunks", "crowns", "crowns_broad", "water", "piers", "walls", "hedges",
+            "roads", "pit", "trunks", "crowns", "crowns_broad", "crowns_broad2", "crowns_broad3", "water", "piers", "walls", "hedges",
+            "riv_ochre", "riv_salmon", "riv_yellow", "riv_cream", "tower",
         )
     }
     counts = {"buildings": 0, "grandstands": 0, "stand_roofs": 0, "roads": 0, "pit": 0, "trees_osm": 0, "trees_forest": 0, "walls": 0}
     # 외벽 색 종류 (OSM 에 색 정보가 거의 없음 → 건물 번호로 골고루 섞는 연출, 가정)
-    facade_kinds = ("buildings_light", "buildings_white") if track_id == "monza" else ("buildings_warm", "buildings_white", "buildings_light")
+    facade_kinds = ("buildings_light", "buildings_white") if track_id == "monza" else ("riv_ochre", "riv_salmon", "riv_yellow", "riv_cream", "buildings_white")
     rng = random.Random(42)  # 숲 나무 배치를 매번 같게
     forests = []
     trees = []
@@ -373,6 +427,8 @@ def build(track_id: str):
                 else:
                     if t.get("building") in ("industrial", "warehouse", "service", "shed", "garage", "garages", "roof"):
                         kind = "buildings_grey"
+                    elif track_id == "monaco" and H >= TOWER_HEIGHT:
+                        kind = "tower"
                     else:
                         kind = facade_kinds[el["id"] % len(facade_kinds)]
                     B[kind].prism(poly, base, [base + 0.2 + H] * len(poly))
@@ -427,7 +483,8 @@ def build(track_id: str):
             continue
         # ── 숲 영역 (나중에 나무를 심음) ──
         if t.get("landuse") == "forest" or t.get("natural") == "wood":
-            forests += outer_rings(el, to_xy)
+            holes = rings_of(el, to_xy, "inner")  # 숲 안 빈터(안쪽 경계)에는 심지 않는다
+            forests += [(poly, holes) for poly in outer_rings(el, to_xy)]
             continue
         # ── 나무 (점) ──
         if el["type"] == "node" and t.get("natural") == "tree":
@@ -437,32 +494,37 @@ def build(track_id: str):
                 counts["trees_osm"] += 1
 
     # 숲 안에 나무를 고르게 (격자 + 흔들림) 심는다. 트랙 근처는 비운다.
-    spacing = 20.0
-    for poly in forests:
+    spacing = FOREST_SPACING.get(track_id, 20.0)
+    for poly, holes in forests:
         xs = [p[0] for p in poly]
         ys = [p[1] for p in poly]
         x = min(xs)
         while x < max(xs):
             y = min(ys)
             while y < max(ys):
-                px, py = x + rng.uniform(-5, 5), y + rng.uniform(-5, 5)
-                if inside_grid(px, py) and point_in_poly(px, py, poly) and track_dist(px, py) > 12:
+                px, py = x + rng.uniform(-spacing / 4, spacing / 4), y + rng.uniform(-spacing / 4, spacing / 4)
+                if inside_grid(px, py) and point_in_poly(px, py, poly) and not any(point_in_poly(px, py, h) for h in holes) and track_dist(px, py) > 12:
                     trees.append((px, py, 0.8 + 0.6 * rng.random()))
                     counts["trees_forest"] += 1
                 y += spacing
             x += spacing
-    if len(trees) > MAX_TREES:  # 웹에서 가볍게: 고르게 솎아낸다
+    max_trees = MAX_TREES.get(track_id, 3000)
+    if len(trees) > max_trees:  # 웹에서 가볍게: 고르게 솎아낸다
         rng.shuffle(trees)
-        trees = trees[:MAX_TREES]
+        trees = trees[:max_trees]
     conifer_share = CONIFER_SHARE.get(track_id, 0.3)
     for x, y, sc in trees:
         z = ground(x, y) - 0.1
+        if track_id == "monza" and track_dist(x, y) > NEAR_TRACK and rng.random() >= conifer_share:
+            B[("crowns_broad", "crowns_broad2", "crowns_broad3")[rng.randrange(3)]].blob(x, y, z, sc, rng.uniform(0, math.pi), 4 if track_dist(x, y) > FAR_TRACK else 6)
+            continue
         if rng.random() < conifer_share:
             B["trunks"].trunk(x, y, z, 2.0 * sc, 0.22 * sc)
             B["crowns"].conifer(x, y, z, sc)
         else:
             B["trunks"].trunk(x, y, z, 2.8 * sc, 0.28 * sc)
-            B["crowns_broad"].broadleaf(x, y, z, sc, rng.uniform(0, math.pi))
+            crown = ("crowns_broad", "crowns_broad2", "crowns_broad3")[rng.randrange(3)] if track_id == "monza" else "crowns_broad"
+            B[crown].broadleaf(x, y, z, sc, rng.uniform(0, math.pi))
 
     objs = []
     roof_mat = mats["roof_tile"] if track_id == "monaco" else mats["roof"]
@@ -474,6 +536,13 @@ def build(track_id: str):
         ("buildings_warm", "Venue_Buildings_Warm", [mats["warm"], roof_mat]),
         ("buildings_white", "Venue_Buildings_White", [mats["white"], roof_mat]),
         ("buildings_grey", "Venue_Buildings_Industrial", [mats["grey"], mats["roof"]]),
+        ("crowns_broad2", "Venue_Trees_Broadleaf_Dark", mats["crown_broad2"]),
+        ("crowns_broad3", "Venue_Trees_Broadleaf_Light", mats["crown_broad3"]),
+        ("riv_ochre", "Venue_Buildings_Ochre", [mats["riv_ochre"], roof_mat]),
+        ("riv_salmon", "Venue_Buildings_Salmon", [mats["riv_salmon"], roof_mat]),
+        ("riv_yellow", "Venue_Buildings_Yellow", [mats["riv_yellow"], roof_mat]),
+        ("riv_cream", "Venue_Buildings_Cream", [mats["riv_cream"], roof_mat]),
+        ("tower", "Venue_Buildings_Tower", [mats["tower"], mats["roof"]]),
         ("stands", "Venue_Grandstands", [mats["seats"], mats["concrete"]]),
         ("stand_roofs", "Venue_Grandstand_Roofs", mats["stand_roof"]),
         ("stand_steel", "Venue_Grandstand_Columns", mats["steel"]),

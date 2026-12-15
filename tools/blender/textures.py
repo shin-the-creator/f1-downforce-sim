@@ -107,6 +107,38 @@ def facade(wall, frame, glass, seed, windows=2):
     return img
 
 
+def facade_riviera(wall, shutter, glass, seed, windows=3):
+    """
+    지중해 해안 도시풍 외벽 (모나코, 사용자가 준 사진을 보고 고른 연출 — 가정값):
+    밝은 파스텔 벽 + 창문 양옆 덧창(셔터) + 층마다 얇은 발코니 띠. 한 장 = 가로 6 m × 세로 3.2 m.
+    """
+    W, H = 256, 136
+    img = _noise(W, seed, wall, 6, 0.8).resize((W, H))
+    d = ImageDraw.Draw(img)
+    ww = W / windows
+    for i in range(windows):
+        x0 = int(i * ww + ww * 0.3)
+        x1 = int((i + 1) * ww - ww * 0.3)
+        d.rectangle((x0, 28, x1, H - 24), fill=glass)
+        sw = max(4, (x1 - x0) // 2)
+        d.rectangle((x0 - sw - 2, 28, x0 - 2, H - 24), fill=shutter)  # 왼쪽 덧창
+        d.rectangle((x1 + 2, 28, x1 + sw + 2, H - 24), fill=shutter)  # 오른쪽 덧창
+    d.rectangle((0, H - 22, W, H - 18), fill=tuple(min(255, int(c * 1.08)) for c in wall))  # 발코니 띠
+    d.rectangle((0, H - 5, W, H), fill=tuple(int(c * 0.82) for c in wall))  # 층 사이 그림자
+    return img
+
+
+def facade_tower(seed):
+    """고층 건물 외벽: 유리 띠 + 흰 수평 띠 (모나코 고층 아파트 연출, 가정값)"""
+    W, H = 256, 136
+    img = _noise(W, seed, (70, 86, 102), 4, 0.6).resize((W, H))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, H - 30, W, H), fill=(226, 224, 218))
+    for x in range(0, W, 32):
+        d.line((x, 0, x, H - 30), fill=(205, 205, 200), width=2)
+    return img
+
+
 def industrial():
     """공장·창고 외벽: 세로 골판 패널"""
     img = _noise(256, 9, (160, 164, 170), 4, 0.6).resize((256, 136))
@@ -150,6 +182,12 @@ def make_all():
         "facade_warm": lambda: facade((222, 196, 160), (245, 240, 230), (70, 88, 104), 11, 3),
         "facade_white": lambda: facade((236, 236, 232), (150, 150, 150), (58, 76, 96), 12, 2),
         "industrial": industrial,
+        # 모나코 풍 외벽 (사진을 보고 고른 색 — 가정값): 황토·살구·연노랑·크림, 녹색·갈색 덧창
+        "riviera_ochre": lambda: facade_riviera((226, 184, 128), (92, 112, 74), (60, 70, 80), 21),
+        "riviera_salmon": lambda: facade_riviera((228, 166, 136), (240, 232, 216), (60, 70, 80), 22),
+        "riviera_yellow": lambda: facade_riviera((236, 212, 150), (110, 84, 60), (60, 70, 80), 23),
+        "riviera_cream": lambda: facade_riviera((240, 228, 206), (92, 112, 74), (60, 70, 80), 24),
+        "tower": lambda: facade_tower(25),
         "seats": seats,
         "fence": fence,
     }

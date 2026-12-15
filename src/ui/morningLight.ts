@@ -1,5 +1,5 @@
 /**
- * 레이스 3D 화면의 아침 조명·하늘·그림자 (PC 브라우저 기준).
+ * 레이스 3D 화면의 맑은 한낮 조명·하늘·그림자 (PC 브라우저 기준).
  *  - 하늘: three/addons Sky (대기 산란 셰이더)를 한 번만 큐브 텍스처로 구워 배경으로 쓴다.
  *    Sky 셰이더에는 로그 깊이 버퍼 코드가 없어, 매 프레임 장면 안 상자로 그리지 않고 배경 텍스처로 쓴다
  *    (깊이 버퍼를 건드려 문제를 가리려는 것이 아니라, 깊이를 쓰지 않는 배경 경로를 쓰는 것).
@@ -13,23 +13,25 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
-/** 해 고도 (도, 가정값: 아침 해, 요청 범위 6~10° 의 가운데) */
-export const SUN_ELEVATION_DEG = 8;
-/** 해 방위 (도, 북 0° 시계 방향, 가정값: 아침 동남동) */
-export const SUN_AZIMUTH_DEG = 100;
-/** 톤 매핑 노출 (가정값, 요청 후보 값) */
-export const EXPOSURE = 1.1;
-/** 대기 산란 값 (three.js Sky 예제 값에 가까운 가정값) */
-const SKY = { turbidity: 6, rayleigh: 1.6, mieCoefficient: 0.005, mieDirectionalG: 0.8 };
+/** 해 고도 (도, 가정값: 맑은 한낮의 높은 해. 측정값 아님) */
+export const SUN_ELEVATION_DEG = 60;
+/** 해 방위 (도, 북 0° 시계 방향, 가정값: 한낮 남남동) */
+export const SUN_AZIMUTH_DEG = 160;
+/** 톤 매핑 노출 (가정값: 한낮은 빛이 세서 1.0) */
+export const EXPOSURE = 1.0;
+/** 대기 산란 값 (가정값: 탁도를 낮춰 맑고 푸른 하늘, 눈으로 맞춤) */
+const SKY = { turbidity: 2, rayleigh: 1.2, mieCoefficient: 0.003, mieDirectionalG: 0.7 };
 /** 배경 큐브 한 면 해상도 (가정값: 하늘은 부드러운 그러데이션이라 512 로 충분) */
 const BG_SIZE = 512;
-/** 그림자 지도 해상도·범위 (가정값: 해가 낮아 1 m 높이 차의 그림자가 약 7 m → 차 둘레 ±30 m) */
+/** 그림자 지도 해상도·범위 (가정값: 해 고도 60° 면 1 m 높이 그림자가 약 0.6 m → 차 둘레 ±15 m, 칸 1.5 cm 로 더 선명) */
 export const SHADOW_MAP = 2048;
-export const SHADOW_HALF = 30;
-/** 해 빛 세기·반구광 세기·환경광 세기 (가정값, 아침 낮은 해 + 하늘빛) */
-const SUN_INTENSITY = 2.6;
-const HEMI_INTENSITY = 0.6;
-const ENV_INTENSITY = 0.55;
+export const SHADOW_HALF = 15;
+/** 해 빛 세기·반구광 세기·환경광 세기 (가정값, 한낮 해 + 하늘빛, 눈으로 맞춤) */
+const SUN_INTENSITY = 3.0;
+const HEMI_INTENSITY = 0.3;
+const ENV_INTENSITY = 0.4;
+/** 배경 하늘 밝기 (가정값: Sky 셰이더 값이 커서 그대로면 ACES 에서 흰색으로 포화 → 낮춰 푸른색 유지, 환경광과는 따로) */
+const BG_INTENSITY = 0.35;
 
 /** 해 방향 단위 벡터 (Three.js 좌표: x = 동, y = 위, z = 남) */
 export function sunDirection(elevDeg = SUN_ELEVATION_DEG, azDeg = SUN_AZIMUTH_DEG): THREE.Vector3 {
@@ -70,6 +72,7 @@ export class MorningLight {
     const cube = new THREE.CubeCamera(1, 2000, this.bg);
     cube.update(renderer, skyScene);
     scene.background = this.bg.texture;
+    scene.backgroundIntensity = BG_INTENSITY;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     this.env = pmrem.fromScene(skyScene, 0, 1, 2000);
@@ -81,7 +84,7 @@ export class MorningLight {
 
     this.hemi = new THREE.HemisphereLight(0xdfe8ff, 0x4a4f44, HEMI_INTENSITY);
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xfff1dc, SUN_INTENSITY); // 아침 해 색 (가정값: 살짝 따뜻한 흰색)
+    this.sun = new THREE.DirectionalLight(0xfffaf2, SUN_INTENSITY); // 한낮 해 색 (가정값: 거의 흰색, 황금빛 줄임)
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
     const c = this.sun.shadow.camera;

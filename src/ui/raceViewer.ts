@@ -142,7 +142,7 @@ export class RaceViewer {
   cameraCandidate = 0;
   /** 그린 횟수 (검증용: 탭을 숨기면 늘지 않아야 한다) */
   frames = 0;
-  /** 아침 조명·하늘·그림자 */
+  /** 한낮 조명·하늘·그림자 */
   readonly light: MorningLight;
 
   constructor(private host: HTMLElement) {
@@ -152,7 +152,7 @@ export class RaceViewer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(this.renderer.domElement);
 
-    // 아침 하늘·환경광·해 그림자 (톤 매핑·노출·그림자 설정 포함, src/ui/morningLight.ts)
+    // 맑은 한낮 하늘·환경광·해 그림자 (톤 매핑·노출·그림자 설정 포함, src/ui/morningLight.ts)
     this.light = new MorningLight(this.renderer, this.scene);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 8000);

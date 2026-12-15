@@ -1,6 +1,6 @@
 /**
  * 레이스 3D 화면의 장면 (Three.js) — 첫 단계: 서킷 위 출발점에 정지한 차를 보여 준다 (재생 없음)
- *  - 트랙: public/models/{monza,monaco}_track.glb + 경기장(나무·건물·조형물) {id}_venue.glb — 경기장은 높이 계산에는 안 쓰고, 건물·관중석만 카메라 가림 검사에 씀
+ *  - 트랙: public/models/{monza,monaco}_track.glb + 경기장(나무·건물·조형물) {id}_venue.glb — 경기장은 높이 계산에는 안 쓰고, 건물·관중석만 카메라 가림 검사(자동 시점 후보 고르기·자유 시점 당기기)에 씀
  *  - 차: public/models/car.glb (이름·계층·colorZone 은 바꾸지 않고, 셋업 자세만 적용)
  *  - 차 높이: 앞·뒤 차축 아래 도로(Track_Asphalt)에 위에서 광선을 쏴서 맞춘다 (src/race/placement.ts)
  *  - 재생: raceView.ts 가 랩 결과를 시간으로 찾아(src/race/playback.ts) showSample 로 차를 옮긴다.
@@ -26,6 +26,7 @@ import { lerpAngle, wheelAngle, type LapSample } from '../race/playback';
 import { followAlpha } from '../race/timing';
 import type { HeightField } from '../race/heightField';
 import { prepareTrack } from './circuitScene';
+import { clipCamera } from '../race/cameraClip';
 import { guideDashes, type GuideKind } from '../race/guide';
 import { CORNERS, wheelTravel, type Corner } from '../race/suspension';
 import { SuspensionRig } from './suspensionRig';
@@ -42,6 +43,8 @@ const GUIDE_WIDTH = 1.0;
 export const GUIDE_COLORS: Record<GuideKind, number> = { brake: 0xe5484d, corner: 0xf5b524, accel: 0x34d17a };
 /** 자유 시점 카메라 거리 범위 (m, 가정값): 차 길이 약 5.6 m 의 절반 + 여유 ~ 서킷 일부가 보이는 높이 */
 const CAM_MIN = 3.5;
+/** 자유 시점 카메라를 건물 면에서 띄우는 거리 m (가정값) */
+const CAM_BUILDING_GAP = 0.5;
 const CAM_MAX = 400;
 /** 카메라가 도로보다 최소 이만큼 위 (m, 가정값) */
 const CAM_ABOVE_ROAD = 0.3;
@@ -534,8 +537,16 @@ export class RaceViewer {
     const g = this.groundAt(this.camera.position.x, this.camera.position.z);
     if (g !== null && this.camera.position.y < g + CAM_ABOVE_ROAD) this.camera.position.y = g + CAM_ABOVE_ROAD;
     this.camLocal.copy(this.toLocal(this.camera.position, c, this.camYaw));
+    // 건물에 막히면 보는 점 쪽으로 당긴다 (자유 시점이 건물 안으로 들어가지 않게).
+    // 사용자가 고른 거리(camLocal)는 그대로 두어, 건물을 지나면 원래 거리로 돌아간다
+    this.pullInFrontOfBuildings(c);
     this.camera.lookAt(c);
     this.render();
+  }
+
+  /** 보는 점 c → 카메라 사이에 경기장 건물이 있으면, 처음 닿는 면 CAM_BUILDING_GAP m 앞으로 카메라를 옮긴다 (src/race/cameraClip.ts) */
+  private pullInFrontOfBuildings(c: THREE.Vector3): void {
+    this.camera.position.copy(clipCamera(c, this.camera.position, this.venueBlockers, CAM_BUILDING_GAP));
   }
 
   /** 재생 중이 아닐 때도 회전 감쇠·확대가 끝날 때까지 그리는 짧은 루프 */

@@ -22,6 +22,7 @@ import { lapDuration, sampleLap, timeAtDistance } from '../race/playback';
 import { advanceTime } from '../race/timing';
 import { dynKey, getDynamicLaps } from '../app/dynamicLaps';
 import type { CameraView, RaceViewer } from './raceViewer';
+import { EngineSound } from '../race/engineSound';
 
 /** 재생 속도 배율 선택지 (가정값: 천천히 보기 ~ 빨리 훑기) */
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
@@ -49,6 +50,11 @@ export function mountRace(root: HTMLElement): void {
         <label class="muted">재생 속도
           <select id="race-speed">${SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>×${x}</option>`).join('')}</select>
         </label>
+      </div>
+      <div class="chips" style="margin-top:8px;align-items:center">
+        <label class="muted"><input type="checkbox" id="race-mute" /> 소리 끄기</label>
+        <label class="muted">음량 <input type="range" id="race-vol" min="0" max="100" step="1" value="50" style="width:120px;vertical-align:middle" aria-label="음량" /></label>
+        <span class="muted" style="font-size:0.85rem">효과음은 재생 버튼을 누른 뒤에만 나옵니다 (파일 없이 브라우저에서 합성한 가상 엔진음, 실제 차량 소리 아님).</span>
       </div>
       <input type="range" id="race-seek" min="0" max="${SLIDER_STEPS}" step="1" value="0" disabled style="width:100%;margin-top:8px" aria-label="랩 진행" />
       <div class="seg" role="tablist" style="margin-top:10px">
@@ -80,6 +86,8 @@ export function mountRace(root: HTMLElement): void {
   const seek = $<HTMLInputElement>('race-seek');
 
   let circuit: CircuitId = 'monza';
+  /** 효과음 (src/race/engineSound.ts) */
+  const sound = new EngineSound();
   let viewer: RaceViewer | null = null;
   const laps = new Map<string, LapResult>();
   let setup: AeroSetup = getSharedSetup();
@@ -194,6 +202,7 @@ export function mountRace(root: HTMLElement): void {
     }
     raceMap.map.draw(sm.distance);
     viewer.showSample(sm, followDt);
+    if (playing) sound.setSpeed(sm.v, lap.maxSpeed);
     const T = lapDuration(lap);
     $('race-stat').textContent =
       `${CIRCUITS[circuit].name} · 시간 ${sm.time.toFixed(2)} s / ${T.toFixed(2)} s · ` +
@@ -208,6 +217,7 @@ export function mountRace(root: HTMLElement): void {
   };
   const setPlaying = (on: boolean): void => {
     playing = on;
+    sound.setRunning(on);
     playBtn.textContent = on ? '⏸ 일시정지' : '▶ 재생';
     if (!on) return stopLoop();
     if (lap && time >= lapDuration(lap)) time = 0; // 끝에서 다시 누르면 처음부터
@@ -262,7 +272,13 @@ export function mountRace(root: HTMLElement): void {
     viewer?.setGuide((e.target as HTMLInputElement).checked);
     draw();
   });
-  playBtn.addEventListener('click', () => setPlaying(!playing));
+  playBtn.addEventListener('click', () => {
+    sound.unlock(); // 첫 사용자 입력 안에서만 오디오를 만든다 (자동 재생 정책)
+    sound.click(playing ? 'pause' : 'play');
+    setPlaying(!playing);
+  });
+  $<HTMLInputElement>('race-mute').addEventListener('change', (e) => sound.setMuted((e.target as HTMLInputElement).checked));
+  $<HTMLInputElement>('race-vol').addEventListener('input', (e) => sound.setVolume(Number((e.target as HTMLInputElement).value) / 100));
   resetBtn.addEventListener('click', () => {
     time = 0;
     draw();
@@ -308,6 +324,7 @@ export function mountRace(root: HTMLElement): void {
             draw();
             return lap ? sampleLap(lap, time) : null;
           },
+          sound: () => sound.state,
           state: () => ({
             playing,
             time,

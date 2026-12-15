@@ -708,12 +708,13 @@ def build(track_id: str):
                         for x, y in back[:6]:
                             B["stand_steel"].column(x, y, base, zr)
                         counts["stand_roofs"] += 1
-                    # 트랙 쪽 가장자리(맨 앞줄 선)에 철망 펜스
+                    # 트랙 쪽 가장자리(맨 앞줄 선)에 철망 펜스 — 맨 앞줄 높이(관중석 앞벽 윗변)에서 시작한다.
+                    # 예전: 지면에서 시작해 관중석 앞 옆면과 같은 평면에 겹쳐 z-파이팅(얼룩무늬)이 보였다
                     n_ = len(poly)
                     for k in range(n_):
                         k1 = (k + 1) % n_
                         if ds[k] < lo_d + 2.0 and ds[k1] < lo_d + 2.0 and math.dist(poly[k], poly[k1]) > 2:
-                            B["fences"].fence(densify([poly[k], poly[k1]], 4), lambda x, y: ground(x, y) - 0.2, CATCH_FENCE_H)
+                            B["fences"].fence(densify([poly[k], poly[k1]], 4), lambda x, y, z=max(tops[k], tops[k1]): z, CATCH_FENCE_H)
                 else:
                     if t.get("building") in ("industrial", "warehouse", "service", "shed", "garage", "garages", "roof"):
                         kind = "buildings_grey"

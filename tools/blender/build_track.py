@@ -360,7 +360,10 @@ def frames(pts):
     return normals, curv
 
 
-def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt_len=1, uv=None, zfun=None, lat_step=None):
+FOLD_LIMIT = 0.95  # 띠 바깥 거리 × 곡률 상한 (가정값: 1 이면 곡률 중심에서 접힘. 0.8·0.6 은 띠가 너무 줄어 잔디가 비쳐 보였다)
+
+
+def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt_len=1, uv=None, zfun=None, lat_step=None, curv=None):
     """
     가장자리를 따라가는 띠. inner/outer: 각 점에서 왼쪽 법선 방향 거리 (함수 i → m).
     mask(i) 가 False 인 구간은 만들지 않는다. mat_alt 가 있으면 alt_len 칸마다 재질을 번갈아 쓴다.
@@ -371,7 +374,19 @@ def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt
       앞뒤 단면 높이(zc)가 다른 사각형이 비틀린 채 삼각형 두 개로 나뉘어, 안쪽을 지나는 선에서 경사가 톱니처럼 바뀐다
       (모나코 미라보 내리막 s≈518 m: 1 m 마다 −15 % → −32 % → −22 %, 차체가 도로를 최대 13.5 cm 뚫음).
       폭을 잘게 나누면 칸마다 비틀림이 작아진다. 단면이 가로로 평평하다는 기존 가정(높이 = 그 단면의 zc)은 그대로.
+    curv (곡률 목록) 를 주면 넓은 띠(런오프·자갈밭)가 다음 코너 안쪽으로 넘어갈 때 접히지 않게 한다:
+      왼쪽 법선 방향 거리 off 가 off × 곡률 > FOLD_LIMIT 이면 그 값으로 줄이고, 그래도 뒤집힌 사각형(평면 넓이 부호가 반대)은 만들지 않는다.
+      예전: 몬차 시케인에서 12~28 m 띠가 반대편 코너 안쪽에서 접혀 검은 쐐기·방사형 선이 보였다.
     """
+    if curv is not None:
+        _in, _out = inner, outer
+
+        def _clamp(o, i):
+            c = curv[i]
+            return min(o, FOLD_LIMIT / c) if c * o > FOLD_LIMIT and c > 0 else (max(o, FOLD_LIMIT / c) if c * o > FOLD_LIMIT and c < 0 else o)
+
+        inner = lambda i: _clamp(_in(i), i)  # noqa: E731
+        outer = lambda i: _clamp(_out(i), i)  # noqa: E731
     bm = bmesh.new()
     n = len(pts)
     K = 1
@@ -390,14 +405,40 @@ def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt
     sd = [0.0]
     for i in range(1, n + 1):
         sd.append(sd[-1] + math.dist(pts[i - 1][:2], pts[i % n][:2]))
-    faces = []
+    def _area2(q):
+        return sum(q[m].co.x * q[(m + 1) % 4].co.y - q[(m + 1) % 4].co.x * q[m].co.y for m in range(4))
+
+    quads = []
     for i in range(n):
         j = (i + 1) % n
         if mask and not (mask(i) and mask(j)):
             continue
         for k in range(K):
-            f = bm.faces.new((cols[k][i], cols[k + 1][i], cols[k + 1][j], cols[k][j]))
-            faces.append((f, i, k))
+            quads.append(((cols[k][i], cols[k + 1][i], cols[k + 1][j], cols[k][j]), i, k))
+    tris = None
+    if curv is not None and quads:
+        # 대부분의 사각형과 넓이 부호가 반대이거나 거의 0 인 것(접힌 곳)은 만들지 않는다 (임계 0.05 m² 는 가정값).
+        # 오목한 사각형은 대각선을 잘못 고르면 삼각형 하나가 뒤집히므로, 두 삼각형이 모두 바른 쪽 대각선을 직접 고른다
+        sgn = 1 if sum(1 if _area2(q) > 0 else -1 for q, _, _ in quads) > 0 else -1
+        tris = []
+        for q, i, k in quads:
+            if _area2(q) * sgn <= 0.1:
+                continue
+            for c in (((0, 1, 2), (0, 2, 3)), ((0, 1, 3), (1, 2, 3))):
+                if all(_area2([q[m] for m in t] + [q[t[0]]]) * sgn > 0.02 for t in c):
+                    tris += [(q, i, k, t) for t in c]
+                    break
+    faces = []
+    if tris is not None:
+        for q, i, k, t in tris:
+            f = bm.faces.new([q[m] for m in t])
+            faces.append((f, i, k, t))
+            if mat_alt is not None:
+                f.material_index = (i // alt_len) % 2
+    else:
+        for q, i, k in quads:
+            f = bm.faces.new(q)
+            faces.append((f, i, k, (0, 1, 2, 3)))
             if mat_alt is not None:
                 f.material_index = (i // alt_len) % 2
     if uv:
@@ -406,10 +447,10 @@ def strip(name, pts, normals, inner, outer, z, mat, mask=None, mat_alt=None, alt
         def lat(i, k):
             return (inner(i) + (outer(i) - inner(i)) * k / K) / tu
 
-        for f, i, k in faces:
+        for f, i, k, t in faces:
             j = (i + 1) % n
             vals = [(lat(i, k), sd[i] / tv), (lat(i, k + 1), sd[i] / tv), (lat(j, k + 1), sd[i + 1] / tv), (lat(j, k), sd[i + 1] / tv)]
-            for loop, val in zip(f.loops, vals):
+            for loop, val in zip(f.loops, [vals[m] for m in t]):
                 loop[layer].uv = val
     bm.normal_update()
     obj = mesh_object(name, bm, mat)
@@ -802,10 +843,10 @@ def build(track_id: str = "monza"):
                 for k in range(-24, 25):
                     (outside_r if curv[i] > 0 else outside_l)[(i + k) % n] = True
         zr = lambda xx, yy, i: max(ground(xx, yy) + 0.04, pts[i][4] - 0.03)  # noqa: E731
-        objs.append(strip("Runoff_R", pts, normals, lambda i: wr(i) - 0.3, lambda i: wr(i) - 12.0, 0.0, runoff_mat, lambda i: outside_r[i], uv=(4.0, 4.0), zfun=zr))
-        objs.append(strip("Runoff_L", pts, normals, lambda i: wl(i) + 0.3, lambda i: wl(i) + 12.0, 0.0, runoff_mat, lambda i: outside_l[i], uv=(4.0, 4.0), zfun=zr))
-        objs.append(strip("Gravel_R", pts, normals, lambda i: wr(i) - 12.0, lambda i: wr(i) - 28.0, 0.0, gravel_mat, lambda i: outside_r[i], uv=(5.0, 5.0), zfun=zr))
-        objs.append(strip("Gravel_L", pts, normals, lambda i: wl(i) + 12.0, lambda i: wl(i) + 28.0, 0.0, gravel_mat, lambda i: outside_l[i], uv=(5.0, 5.0), zfun=zr))
+        objs.append(strip("Runoff_R", pts, normals, lambda i: wr(i) - 0.3, lambda i: wr(i) - 12.0, 0.0, runoff_mat, lambda i: outside_r[i], uv=(4.0, 4.0), zfun=zr, curv=curv))
+        objs.append(strip("Runoff_L", pts, normals, lambda i: wl(i) + 0.3, lambda i: wl(i) + 12.0, 0.0, runoff_mat, lambda i: outside_l[i], uv=(4.0, 4.0), zfun=zr, curv=curv))
+        objs.append(strip("Gravel_R", pts, normals, lambda i: wr(i) - 12.0, lambda i: wr(i) - 28.0, 0.0, gravel_mat, lambda i: outside_r[i], uv=(5.0, 5.0), zfun=zr, curv=curv))
+        objs.append(strip("Gravel_L", pts, normals, lambda i: wl(i) + 12.0, lambda i: wl(i) + 28.0, 0.0, gravel_mat, lambda i: outside_l[i], uv=(5.0, 5.0), zfun=zr, curv=curv))
 
     for o in objs:
         o.parent = root

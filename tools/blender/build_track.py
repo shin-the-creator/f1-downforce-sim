@@ -112,6 +112,8 @@ def sample_terrain(t, x, y):
 
 # 서로 다른 구간으로 볼 트랙 거리 (m, 가정값): 같은 구간의 앞뒤 점(경사로)은 빼고, 다시 돌아오는 구간만 본다
 OTHER_SECTION_M = 80.0
+# 깎은 지면을 노면보다 낮추는 깊이 (m, 가정값). 0.3 이면 매끄럽게 보간한 노면 가장자리에서 지형이 수 cm 비어져 나와 0.4
+GROUND_DROP = 0.4
 
 
 def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
@@ -166,9 +168,22 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
                     if min(k, n - k) <= gap_idx:
                         continue
                     if math.hypot(p[0] - x, p[1] - y) < max(p[2], p[3]) + 1.2 + carve_in:
-                        z = p[4] - 0.3
+                        z = p[4] - GROUND_DROP
                         low = z if low is None else min(low, z)
         return low
+
+    def seg_z(x, y, i0):
+        """가장 가까운 점 양옆 구간에 (x, y) 를 투영해 보간한 노면 높이 (가파른 오르막에서 점 사이 높이차만큼 지형이 솟지 않게)"""
+        best, bd = raw_pts[i0][4], 1e18
+        for a, b in ((i0 - 1) % n, i0), (i0, (i0 + 1) % n):
+            ax, ay, az = raw_pts[a][0], raw_pts[a][1], raw_pts[a][4]
+            ex, ey = raw_pts[b][0] - ax, raw_pts[b][1] - ay
+            L2 = ex * ex + ey * ey
+            w = min(1.0, max(0.0, ((x - ax) * ex + (y - ay) * ey) / L2)) if L2 > 0 else 0.0
+            d = (ax + ex * w - x) ** 2 + (ay + ey * w - y) ** 2
+            if d < bd:
+                best, bd = az + (raw_pts[b][4] - az) * w, d
+        return best
 
     def ground(x, y):
         zt = sample_terrain(t, x, y)
@@ -177,7 +192,7 @@ def make_ground(raw_pts, t, carve_in=8.0, blend=32.0):
         if p is not None:
             half = max(p[2], p[3]) + 1.2
             if d < half + carve_in + blend:
-                ztrack = p[4] - 0.3
+                ztrack = seg_z(x, y, i0) - GROUND_DROP
                 if d < half + carve_in:
                     z = ztrack
                 else:
@@ -663,7 +678,8 @@ def build(track_id: str = "monza"):
     ys = [p[1] for p in raw]
     if cfg["terrain"].exists():
         terr = read_terrain(cfg["terrain"])
-        objs.append(build_terrain("Terrain", raw, terr, grass, tile=gtile))
+        # 시가지 서킷: 방호벽 바로 바깥이 가파른 언덕이라 10 m 격자 삼각형이 노면 옆 보도로 솟아 나옴 → 5 m 격자 (가정값)
+        objs.append(build_terrain("Terrain", raw, terr, grass, step=5.0 if cfg["barriers"] else 10.0, tile=gtile))
         if any(v is None for row in terr[5] for v in row):
             sea = material("Sea", "#1f5f8b", 0.15)
             nxg, nyg, gx0, gy0, gs, _ = terr

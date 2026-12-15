@@ -1,6 +1,6 @@
 /**
  * 레이스 3D 화면의 장면 (Three.js) — 첫 단계: 서킷 위 출발점에 정지한 차를 보여 준다 (재생 없음)
- *  - 트랙: public/models/{monza,monaco}_track.glb (경기장 glb 는 아직 안 씀)
+ *  - 트랙: public/models/{monza,monaco}_track.glb + 경기장(나무·건물·조형물) {id}_venue.glb — 경기장은 보기만, 높이 계산·카메라 충돌에는 안 씀
  *  - 차: public/models/car.glb (이름·계층·colorZone 은 바꾸지 않고, 셋업 자세만 적용)
  *  - 차 높이: 앞·뒤 차축 아래 도로(Track_Asphalt)에 위에서 광선을 쏴서 맞춘다 (src/race/placement.ts)
  *  - 재생: raceView.ts 가 랩 결과를 시간으로 찾아(src/race/playback.ts) showSample 로 차를 옮긴다.
@@ -98,6 +98,7 @@ export class RaceViewer {
   private controls: OrbitControls;
   private loader = new GLTFLoader();
   private tracks = new Map<CircuitId, THREE.Object3D>();
+  private venues = new Map<CircuitId, THREE.Object3D>();
   private car: THREE.Object3D | null = null;
   private halfWheelbase = 1.7;
   /** 왼쪽·오른쪽 바퀴 사이 거리의 절반 (m): 바퀴 노드 z 위치에서 읽는다 */
@@ -261,10 +262,17 @@ export class RaceViewer {
   async showTrack(id: CircuitId): Promise<void> {
     let t = this.tracks.get(id);
     if (!t) {
-      t = (await this.loader.loadAsync(`${import.meta.env.BASE_URL}models/${id}_track.glb`)).scene;
+      const base = `${import.meta.env.BASE_URL}models/${id}`;
+      const [tr, ve] = await Promise.all([this.loader.loadAsync(`${base}_track.glb`), this.loader.loadAsync(`${base}_venue.glb`).catch(() => null)]);
+      t = tr.scene;
       this.tracks.set(id, t);
+      if (ve) this.venues.set(id, ve.scene);
     }
     for (const [k, o] of this.tracks) {
+      if (k === id) this.scene.add(o);
+      else this.scene.remove(o);
+    }
+    for (const [k, o] of this.venues) {
       if (k === id) this.scene.add(o);
       else this.scene.remove(o);
     }

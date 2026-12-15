@@ -38,38 +38,40 @@ describe('온보드 녹음 층', () => {
   it('사용자 입력 전에는 녹음을 만들거나 불러오지 않는다', () => {
     const s = new EngineSound(() => fakeCtx().ctx);
     s.setOnboard('/audio/onboard_monza.mp3');
-    s.syncOnboard(0.5, 1, 80);
+    s.syncOnboard(40);
     expect(s.state.created).toBe(false);
     expect(s.state.onboard).toBeNull();
   });
 });
 
-describe('온보드 녹음 동기화 판단', () => {
-  const base = { speedMul: 1, lapTime: 81.35, duration: 95, current: 0, seeking: false, seekableEnd: 95, running: true };
-  it('목표 위치 = 진행률 × 녹음 길이 (0 %, 6 %, 50 %, 100 %)', () => {
-    for (const [p, w] of [[0, 0], [0.06, 5.7], [0.5, 47.5], [1, 95]] as const) expect(onboardDecision({ ...base, progress: p }).want).toBeCloseTo(w, 9);
+describe('온보드 녹음 동기화 판단 (목표 위치·재생 속도는 시간 정렬이 줌)', () => {
+  const base = { want: 30, rate: 1.1, ended: false, duration: 95, current: 30, seeking: false, seekableEnd: 95, running: true };
+  it('1 s 안이면 탐색 없이 재생 속도로 따라잡고(±5 %), 넘으면 탐색 (진행 슬라이더 이동·재개)', () => {
+    const ahead = onboardDecision({ ...base, current: 30.5 });
+    expect(ahead).toMatchObject({ play: true, seek: false });
+    expect(ahead.rate).toBeLessThan(base.rate);
+    expect(ahead.rate).toBeGreaterThanOrEqual(base.rate * 0.95 - 1e-9);
+    expect(onboardDecision({ ...base, current: 29.9 }).rate).toBeGreaterThan(base.rate);
+    expect(onboardDecision({ ...base, current: 10 })).toMatchObject({ play: true, seek: true, want: 30 });
   });
-  it('재생 속도 = 배속 × 녹음 길이 / 랩타임, ×1·×2 는 재생, ×4 는 범위 밖이라 끔', () => {
-    expect(onboardDecision({ ...base, progress: 0.1, current: 9.5 }).rate).toBeCloseTo(95 / 81.35, 9);
-    const x2 = onboardDecision({ ...base, progress: 0.1, current: 9.5, speedMul: 2 });
-    expect(x2.rate).toBeCloseTo((2 * 95) / 81.35, 9);
-    expect(x2.play).toBe(true);
-    expect(onboardDecision({ ...base, progress: 0.1, current: 9.5, speedMul: 4 }).play).toBe(false);
+  it('일시정지(running=false) 면 재생하지 않고, 재개하면 어긋난 만큼 다시 맞춘다', () => {
+    expect(onboardDecision({ ...base, running: false }).play).toBe(false);
+    expect(onboardDecision({ ...base, running: true, current: 25 }).seek).toBe(true);
+    expect(onboardDecision({ ...base, current: 30 }).rate).toBeCloseTo(base.rate, 9);
   });
-  it('1.5 s 넘게 어긋나면 탐색, 그 안이면 탐색 안 함, 탐색 중이면 다시 탐색 안 함', () => {
-    expect(onboardDecision({ ...base, progress: 0.5, current: 47 }).seek).toBe(false);
-    expect(onboardDecision({ ...base, progress: 0.5, current: 10 }).seek).toBe(true);
-    const s = onboardDecision({ ...base, progress: 0.5, current: 0, seeking: true });
-    expect([s.play, s.seek]).toEqual([true, false]);
+  it('탐색 중이면 다시 탐색하지 않음', () => {
+    expect(onboardDecision({ ...base, current: 0, seeking: true })).toMatchObject({ play: true, seek: false });
   });
-  it('탐색할 수 없는 서버(seekable 끝 0 s)에서 어긋나면 0 s 부터 다시 틀지 않고 녹음을 끈다', () => {
-    const d = onboardDecision({ ...base, progress: 0.06, current: 0.5, seekableEnd: 0 });
-    expect([d.play, d.seek]).toEqual([false, false]);
-    // 처음(0 %) 은 탐색이 필요 없어 그대로 재생
-    expect(onboardDecision({ ...base, progress: 0, current: 0, seekableEnd: 0 }).play).toBe(true);
+  it('탐색할 수 없는 서버(seekable 끝 0 s)에서 어긋나면 녹음을 끈다', () => {
+    expect(onboardDecision({ ...base, current: 0.5, seekableEnd: 0 })).toMatchObject({ play: false, seek: false });
+    expect(onboardDecision({ ...base, want: 0.1, current: 0, seekableEnd: 0 }).play).toBe(true);
   });
-  it('멈춤·랩 끝이면 재생 안 함', () => {
-    expect(onboardDecision({ ...base, progress: 0.5, current: 47.5, running: false }).play).toBe(false);
-    expect(onboardDecision({ ...base, progress: 1, current: 95 }).play).toBe(false);
+  it('경계: 랩 끝·녹음 끝·목표가 범위 밖이면 멈추고, 목표는 [0, 길이] 로 자른다', () => {
+    expect(onboardDecision({ ...base, ended: true }).play).toBe(false);
+    expect(onboardDecision({ ...base, want: 95, current: 95 }).play).toBe(false);
+    expect(onboardDecision({ ...base, want: -3, current: 0 }).want).toBe(0);
+  });
+  it('재생 속도가 허용 범위 밖이면 끔', () => {
+    expect(onboardDecision({ ...base, rate: 3 }).play).toBe(false);
   });
 });

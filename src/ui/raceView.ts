@@ -24,8 +24,6 @@ import { dynKey, getDynamicLaps } from '../app/dynamicLaps';
 import type { CameraView, RaceViewer } from './raceViewer';
 import { EngineSound } from '../race/engineSound';
 
-/** 재생 속도 배율 선택지 (가정값: 천천히 보기 ~ 빨리 훑기) */
-const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
 /** 진행 슬라이더 눈금 수 (가정값) */
 const SLIDER_STEPS = 1000;
 
@@ -51,9 +49,6 @@ export function mountRace(root: HTMLElement): void {
           <button class="bar-btn primary" id="race-play" disabled title="재생 / 일시정지 (스페이스)">▶ 재생</button>
           <button class="bar-btn" id="race-reset" disabled title="처음으로">⏮</button>
           <input type="range" class="bar-seek" id="race-seek" min="0" max="${SLIDER_STEPS}" step="1" value="0" disabled aria-label="랩 진행" />
-          <label class="bar-field" title="재생 속도">배속
-            <select id="race-speed">${SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>×${x}</option>`).join('')}</select>
-          </label>
           <div class="bar-group" role="group" aria-label="카메라">
             <button class="bar-btn active" data-race-view="chase" title="차 뒤에서">뒤</button>
             <button class="bar-btn" data-race-view="side" title="옆에서">옆</button>
@@ -68,7 +63,7 @@ export function mountRace(root: HTMLElement): void {
       <details class="more">
         <summary>도움말·보조 정보</summary>
         <p class="muted">조작: 스페이스 = 재생/일시정지, F = 전체 화면 (입력 칸에 커서가 있으면 동작하지 않음). 마우스 오른쪽 버튼을 누른 채 끌면 차 둘레를 돌려 보고, 휠로 확대·축소합니다 (카메라 버튼을 누르면 자동 카메라로 돌아감). 터치: 한 손가락 회전, 두 손가락 확대·축소.</p>
-        <p class="muted">소리는 재생 버튼을 누른 뒤에만 나옵니다: 서킷별 실제 온보드 녹음 (사용자 제공, 랩 진행에 대략 맞춰 재생하며 시뮬레이션 속도와 정확히 일치하지 않음. 배속이 커서 녹음 재생 속도가 2.5배를 넘으면 무음).</p>
+        <p class="muted">소리는 재생 버튼을 누른 뒤에만 나옵니다: 서킷별 실제 온보드 녹음 (사용자 제공). 시뮬레이션의 제동 시작(직선 끝)과 녹음의 제동 소리를 짝지어 그 사이를 맞춰 재생합니다. 짝이 충분하지 않은 서킷은 녹음 전체를 랩 길이에 맞춰 재생합니다. 실제 차와 시뮬레이션의 속도 변화가 달라 구간 안에서는 완전히 일치하지 않습니다. 재생은 실제 시간과 같은 1× 고정입니다.</p>
         <p class="muted">오른쪽 위 미니맵: 흰 선 = 지금 주행선, 화살표 = 차 위치·진행 방향, 차 앞 400 m 를 실시간 색으로 표시 (가이드와 같은 규칙).</p>
         <label class="muted" style="display:block"><input type="checkbox" id="race-guide" checked /> 주행 가이드 표시
           (차 앞 도로의 띠, 지금 주행선을 따라감 · 실시간 색: <span style="color:#34d17a">■</span> 지금 속도로 통과 가능
@@ -90,7 +85,6 @@ export function mountRace(root: HTMLElement): void {
   const raceMap: { map: RaceMap; lapRef: LapResult | null } = { map: new RaceMap($<HTMLCanvasElement>('race-map')), lapRef: null };
   const playBtn = $<HTMLButtonElement>('race-play');
   const resetBtn = $<HTMLButtonElement>('race-reset');
-  const speedSel = $<HTMLSelectElement>('race-speed');
   const seek = $<HTMLInputElement>('race-seek');
 
   let circuit: CircuitId = 'monza';
@@ -211,7 +205,8 @@ export function mountRace(root: HTMLElement): void {
     raceMap.map.draw(sm.distance);
     viewer.showSample(sm, followDt);
     if (playing) {
-      sound.syncOnboard(sm.progress, Number(speedSel.value), lapDuration(lap));
+      sound.setLap(lap);
+      sound.syncOnboard(sm.time);
     }
     const T = lapDuration(lap);
     $('race-stat').textContent =
@@ -242,7 +237,7 @@ export function mountRace(root: HTMLElement): void {
     ticks++;
     const wall = (now - last) / 1000;
     last = now;
-    time = advanceTime(time, wall, Number(speedSel.value), lapDuration(lap));
+    time = advanceTime(time, wall, 1, lapDuration(lap)); // 고정 1× (실제 시간)
     const end = time >= lapDuration(lap);
     draw(Math.max(wall, 0));
     if (end) setPlaying(false); // 한 바퀴 끝에서 멈춘다 (반복하지 않음)

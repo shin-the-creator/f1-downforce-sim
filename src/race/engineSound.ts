@@ -6,33 +6,41 @@
  *  - 녹음을 쓸 수 없을 때(배속 범위 밖, 탐색 불가, 로딩 전)는 무음.
  */
 
+import type { LapResult } from '../physics/lapsim';
+import { alignOnboard, mapTime, simBrakeTimes, type Alignment, type RecBrake } from './onboardAlign';
+
 /** 값이 따라가는 시간 상수 (s, 가정값: 프레임마다 튀지 않게) */
 const SMOOTH_S = 0.05;
 
-/** 녹음 위치를 다시 맞추는 어긋남 기준 (s, 가정값) */
-export const ONBOARD_RESYNC_S = 1.5;
+/** 이보다 크게 어긋나면 위치를 옮긴다 (s, 가정값: 슬라이더 이동·재개·서킷 전환 같은 큰 점프) */
+export const ONBOARD_RESYNC_S = 1.0;
+/** 그보다 작은 어긋남은 재생 속도를 조금 바꿔 따라잡는다: 보정 = −어긋남 × 이득, 최대 ±5 % (가정값, 음높이 유지라 티 나지 않을 범위) */
+export const DRIFT_GAIN = 0.2;
+export const DRIFT_MAX = 0.05;
 /** 녹음 재생 속도 허용 범위 (가정값: 음높이 유지 늘이기가 어색해지는 범위 밖이면 녹음은 끔) */
 export const ONBOARD_RATE_MIN = 0.5;
 export const ONBOARD_RATE_MAX = 2.5;
+/** 위치를 다시 맞출 때 음량을 내렸다 올리는 시간 (s, 가정값: 탐색 클릭 줄이기) */
+export const SEEK_FADE_S = 0.03;
 
 /**
- * 온보드 녹음 동기화 판단 (순수 함수).
- *  - 목표 위치 = 랩 진행률 × 녹음 길이, 재생 속도 = 배속 × 녹음 길이 / 랩타임.
+ * 온보드 녹음 동기화 판단 (순수 함수). want·rate 는 시간 정렬(src/race/onboardAlign.ts mapTime)이 정한 목표 위치·재생 속도.
  *  - 목표 위치가 탐색 가능 범위(seekable) 밖이면 녹음은 끈다:
  *    HTTP Range 를 지원하지 않는 서버에서는 탐색이 0 s 로 되돌아가, 매 프레임 0 s 부터 다시 재생되던 문제를 막는다.
- *  - 이미 탐색 중(seeking)이면 다시 탐색하지 않는다.
+ *  - 이미 탐색 중(seeking)이면 다시 탐색하지 않는다. 랩 끝·녹음 끝이면 멈춘다.
  */
 export function onboardDecision(x: {
-  progress: number; speedMul: number; lapTime: number; duration: number;
+  want: number; rate: number; ended: boolean; duration: number;
   current: number; seeking: boolean; seekableEnd: number; running: boolean;
 }): { play: boolean; seek: boolean; want: number; rate: number } {
-  const want = Math.min(Math.max(x.progress, 0), 1) * x.duration;
-  const rate = (x.speedMul * x.duration) / Math.max(x.lapTime, 1);
-  const inRate = rate >= ONBOARD_RATE_MIN && rate <= ONBOARD_RATE_MAX;
+  const want = Math.min(Math.max(x.want, 0), x.duration);
+  const inRate = x.rate >= ONBOARD_RATE_MIN && x.rate <= ONBOARD_RATE_MAX;
   const off = Math.abs(x.current - want) > ONBOARD_RESYNC_S;
   const canSeek = want <= x.seekableEnd;
-  const play = x.running && inRate && x.progress < 1 && (!off || canSeek || x.seeking);
-  return { play, seek: play && off && canSeek && !x.seeking, want, rate };
+  const play = x.running && inRate && !x.ended && want < x.duration && (!off || canSeek || x.seeking);
+  const seek = play && off && canSeek && !x.seeking;
+  const nudge = seek || off ? 0 : Math.max(-DRIFT_MAX, Math.min(DRIFT_MAX, -(x.current - want) * DRIFT_GAIN));
+  return { play, seek, want, rate: x.rate * (1 + nudge) };
 }
 
 type Ctor = typeof AudioContext;
@@ -48,6 +56,12 @@ export class EngineSound {
   private onboard: HTMLAudioElement | null = null;
   private onboardUrl: string | null = null;
   private onboardGain: GainNode | null = null;
+  /** 녹음 특징 (tools/audio/analyze_onboard.py 결과), 랩, 정렬 */
+  private feat: { duration: number; brakes: RecBrake[] } | null = null;
+  private lap: LapResult | null = null;
+  private align: Alignment | null = null;
+  private lastWant = 0;
+  private seeks = 0;
 
   constructor(private makeCtx: () => AudioContext | null = () => {
     const C = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: Ctor }).webkitAudioContext) as Ctor | undefined;
@@ -89,26 +103,75 @@ export class EngineSound {
       this.ctx.createMediaElementSource(this.onboard).connect(this.onboardGain);
     }
     this.onboard.pause();
-    if (this.onboardUrl) this.onboard.src = this.onboardUrl;
+    this.feat = null;
+    this.align = null;
+    if (this.onboardUrl) {
+      this.onboard.src = this.onboardUrl;
+      const url = this.onboardUrl;
+      // 녹음 특징 파일 (같은 이름 .json, 약 12 kB). 녹음과 같이 첫 클릭 뒤에만 불러온다
+      void fetch(url.replace(/\.mp3(\?.*)?$/, '.json'))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (j && url === this.onboardUrl) {
+            this.feat = { duration: j.duration, brakes: j.brakes };
+            this.align = null;
+          }
+        })
+        .catch(() => undefined);
+    }
     else this.onboard.removeAttribute('src');
   }
 
-  /**
-   * 녹음을 랩 진행률에 맞춘다: 녹음 한 바퀴를 랩 한 바퀴에 대응 (위치 = 진행률 × 녹음 길이).
-   * 재생 속도 = 배속 × 녹음 길이 / 랩타임. 1.5 s 넘게 어긋나면 위치를 다시 맞춘다 (가정값).
-   */
-  syncOnboard(progress: number, speedMul: number, lapTime: number): void {
+  /** 이 랩 결과로 정렬을 다시 만든다 (셋업·서킷이 바뀌면 새 랩) */
+  setLap(lap: LapResult): void {
+    if (lap === this.lap) return;
+    this.lap = lap;
+    this.align = null;
+  }
+
+  /** 지금 녹음·랩의 시간 정렬 (특징 파일이 없거나 아직 안 왔으면 전체 비율 매핑) */
+  get alignment(): Alignment | null {
     const a = this.onboard;
-    if (!a || !this.ctx || !this.onboardGain || !this.onboardUrl || !isFinite(a.duration) || a.duration <= 0) return;
+    if (!this.lap || !a || !isFinite(a.duration) || a.duration <= 0) return null;
+    if (!this.align) {
+      const T = this.lap.t[this.lap.t.length - 1];
+      this.align = this.feat
+        ? alignOnboard(simBrakeTimes(this.lap), this.feat.brakes, T, a.duration)
+        : alignOnboard([], [], T, a.duration);
+      if (!this.feat) this.align.reason = '녹음 특징 파일을 불러오지 못함';
+    }
+    return this.align;
+  }
+
+  /**
+   * 시뮬레이션 시각에 녹음을 맞춘다: 위치·재생 속도는 시간 정렬 대응표 조회 (계산은 랩·녹음이 바뀔 때 한 번).
+   * 1 s 넘게 어긋나면(슬라이더 이동·재개·서킷 전환) 음량을 잠깐 내리고 위치를 옮기고, 작은 어긋남은 재생 속도를 ±5 % 안에서 바꿔 따라잡는다.
+   */
+  syncOnboard(simTime: number): void {
+    const a = this.onboard;
+    const al = this.alignment;
+    if (!a || !al || !this.ctx || !this.onboardGain || !this.onboardUrl) return;
+    const T = this.lap!.t[this.lap!.t.length - 1];
+    const m = mapTime(al, simTime);
     const seekEnd = a.seekable.length ? a.seekable.end(a.seekable.length - 1) : 0;
-    const d = onboardDecision({ progress, speedMul, lapTime, duration: a.duration, current: a.currentTime, seeking: a.seeking, seekableEnd: seekEnd, running: this.running });
-    this.onboardGain.gain.setTargetAtTime(d.play ? 1 : 0, this.ctx.currentTime, SMOOTH_S);
+    const d = onboardDecision({ want: m.rec, rate: m.rate, ended: simTime >= T, duration: a.duration, current: a.currentTime, seeking: a.seeking, seekableEnd: seekEnd, running: this.running });
+    this.lastWant = d.want;
+    const g = this.onboardGain.gain;
+    const now = this.ctx.currentTime;
     if (!d.play) {
+      g.setTargetAtTime(0, now, SMOOTH_S);
       if (!a.paused) a.pause();
       return;
     }
-    if (d.seek) a.currentTime = d.want;
-    if (Math.abs(a.playbackRate - d.rate) > 0.01) a.playbackRate = d.rate;
+    if (d.seek) {
+      this.seeks++;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(0, now + SEEK_FADE_S);
+      a.currentTime = d.want;
+      g.linearRampToValueAtTime(1, now + 2 * SEEK_FADE_S + 0.02);
+    } else g.setTargetAtTime(1, now, SMOOTH_S);
+    if (Math.abs(a.playbackRate - d.rate) > 0.005) a.playbackRate = d.rate;
     if (a.paused) void a.play().catch(() => undefined);
   }
 
@@ -137,14 +200,14 @@ export class EngineSound {
   }
 
   /** 검증용 */
-  get state(): { created: boolean; ctxState: string; running: boolean; muted: boolean; volume: number; onboard: { src: string | null; paused: boolean; t: number; rate: number } | null } {
+  get state(): { created: boolean; ctxState: string; running: boolean; muted: boolean; volume: number; onboard: { src: string | null; paused: boolean; t: number; rate: number; want: number; seeks: number; mode: string; pairs: number } | null } {
     return {
       created: !!this.ctx,
       ctxState: this.ctx?.state ?? 'none',
       running: this.running,
       muted: this.muted,
       volume: this.volume,
-      onboard: this.onboard ? { src: this.onboardUrl, paused: this.onboard.paused, t: this.onboard.currentTime, rate: this.onboard.playbackRate } : null,
+      onboard: this.onboard ? { src: this.onboardUrl, paused: this.onboard.paused, t: this.onboard.currentTime, rate: this.onboard.playbackRate, want: this.lastWant, seeks: this.seeks, mode: this.align?.mode ?? 'none', pairs: this.align?.pairs.length ?? 0 } : null,
     };
   }
 }

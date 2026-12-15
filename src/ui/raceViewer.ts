@@ -14,6 +14,7 @@
  *    고무 자국(고정 근사 라인의 어두운 띠)은 숨긴다.
  *  - 주행 가이드: 차 앞 도로에 짧은 띠 조각을 놓는다 (src/race/guide.ts)
  */
+import { modelUrl } from './modelUrl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -220,7 +221,7 @@ export class RaceViewer {
   }
 
   /** 차를 한 번 불러오고 셋업 자세를 적용한다 */
-  async loadCar(setup: AeroSetup, url = `${import.meta.env.BASE_URL}models/car.glb`): Promise<void> {
+  async loadCar(setup: AeroSetup, url = modelUrl('car.glb')): Promise<void> {
     const gltf = await this.loader.loadAsync(url);
     this.car = gltf.scene;
     this.poseTargets = findPoseTargets(this.car);
@@ -266,8 +267,7 @@ export class RaceViewer {
   async showTrack(id: CircuitId): Promise<void> {
     let t = this.tracks.get(id);
     if (!t) {
-      const base = `${import.meta.env.BASE_URL}models/${id}`;
-      const [tr, ve] = await Promise.all([this.loader.loadAsync(`${base}_track.glb`), this.loader.loadAsync(`${base}_venue.glb`).catch(() => null)]);
+      const [tr, ve] = await Promise.all([this.loader.loadAsync(modelUrl(`${id}_track.glb`)), this.loader.loadAsync(modelUrl(`${id}_venue.glb`)).catch(() => null)]);
       t = tr.scene;
       this.tracks.set(id, t);
       if (ve) this.venues.set(id, ve.scene);

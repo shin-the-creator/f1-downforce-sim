@@ -8,6 +8,7 @@
  *    차는 레이스 화면과 같은 규칙(src/race/placement.ts)으로 출발점(주행선 0번 점) 도로 위에 놓는다.
  *    서킷마다 한 번만 내려받아 저장한다. 불러오기 전에는 예전처럼 원점의 격자 위에 차를 보여 준다.
  */
+import { modelUrl } from './modelUrl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -83,7 +84,7 @@ export class CarViewer {
   }
 
   /** car.glb 불러오기 (배포 경로 base 를 따름) */
-  async load(url = `${import.meta.env.BASE_URL}models/car.glb`): Promise<void> {
+  async load(url = modelUrl('car.glb')): Promise<void> {
     const gltf = await new GLTFLoader().loadAsync(url);
     this.car = gltf.scene;
     this.car.rotation.order = 'YZX'; // 레이스 화면과 같음: roll(로컬 x) → pitch(로컬 z) → 방향(y)
@@ -114,8 +115,7 @@ export class CarViewer {
   private loadCircuit(id: CircuitId): Promise<CircuitScene> {
     let p = this.circuits.get(id);
     if (!p) {
-      const base = import.meta.env.BASE_URL;
-      p = Promise.all([this.loader.loadAsync(`${base}models/${id}_track.glb`), this.loader.loadAsync(`${base}models/${id}_venue.glb`)]).then(
+      p = Promise.all([this.loader.loadAsync(modelUrl(`${id}_track.glb`)), this.loader.loadAsync(modelUrl(`${id}_venue.glb`))]).then(
         ([t, v]) => {
           const root = new THREE.Group();
           root.name = `Circuit_${id}`;

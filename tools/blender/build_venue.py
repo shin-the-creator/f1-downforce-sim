@@ -191,6 +191,28 @@ def clip_convex(poly, tri):
     return out
 
 
+def face_up_to_terrain(obj, terrain):
+    """
+    도로 면 방향 정리: mesh_object 의 recalc_face_normals 가 열린 띠의 면 일부를 아래로 뒤집는다(모나코 도로 면적 37%).
+    면마다 가운데 아래 지형 삼각형의 법선과 비교해, 반대(내적 < 0)인 면만 뒤집는다. 뒤집은 면 수를 돌려준다
+    """
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    # 내보낼 때 삼각형으로 나뉘므로 먼저 삼각형으로 나눠 삼각형마다 검사한다 (꼭짓점을 합친 다각형 조각은 오목할 수 있음)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    flip = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        n = terrain.normal_at(c.x, c.y)
+        if n is not None and f.normal.dot(n) < 0:
+            flip.append(f)
+    bmesh.ops.reverse_faces(bm, faces=flip)
+    bm.to_mesh(me)
+    bm.free()
+    return len(flip)
+
+
 def point_in_poly(x, y, poly):
     inside = False
     j = len(poly) - 1
@@ -503,6 +525,16 @@ def build(track_id: str):
                     a, b, c, d = cls.node(i, j), cls.node(i + 1, j), cls.node(i, j + 1), cls.node(i + 1, j + 1)
                     yield (a[:2], b[:2], d[:2], (a, b, d))
                     yield (a[:2], d[:2], c[:2], (a, d, c))
+
+        @classmethod
+        def normal_at(cls, x, y):
+            """(x, y) 를 덮는 지형 삼각형의 위쪽 법선 (Vector)"""
+            from mathutils import Vector
+            for t in cls.tris_over([(x, y)]):
+                if clip_convex([(x, y), (x + 1e-6, y), (x, y + 1e-6)], t[:3]):
+                    a, b, c = (Vector(v) for v in t[3])
+                    return (b - a).cross(c - a).normalized()
+            return None
 
         @staticmethod
         def z_in(tri, x, y):
@@ -933,6 +965,11 @@ def build(track_id: str):
         if key in ("roads", "pit"):
             bmesh.ops.remove_doubles(B[key].bm, verts=B[key].bm.verts, dist=1e-3)
         o = B[key].finish(name, mat, root, smooth=key.startswith("crowns") or key in ("roads", "pit"))
+        if o and key in ("roads", "pit"):
+            counts[f"{key}_flipped"] = face_up_to_terrain(o, TerrainTris)
+            # 도로는 지형 위 한 장짜리 면이라 지형처럼 뒷면을 그리지 않는다:
+            # 맵 밖 낮은 시점에서 시선이 지형 가장자리 아래로 들어가면 도로 밑면이 건물 위 검은 선으로 보였다
+            mat.use_backface_culling = True
         if o:
             objs.append(o)
     counts["trees_total"] = len(trees)

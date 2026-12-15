@@ -31,6 +31,7 @@ import { clipCamera } from '../race/cameraClip';
 import { guideDashes, guideNudge, type GuideKind } from '../race/guide';
 import { CORNERS, wheelTravel, type Corner } from '../race/suspension';
 import { SuspensionRig } from './suspensionRig';
+import { MorningLight } from './morningLight';
 import type { LapResult } from '../physics/lapsim';
 
 export type CameraView = 'chase' | 'side' | 'top';
@@ -141,20 +142,18 @@ export class RaceViewer {
   cameraCandidate = 0;
   /** 그린 횟수 (검증용: 탭을 숨기면 늘지 않아야 한다) */
   frames = 0;
+  /** 아침 조명·하늘·그림자 */
+  readonly light: MorningLight;
 
   constructor(private host: HTMLElement) {
     // 서킷이 수 km 라 가까운 차와 먼 풍경을 함께 그리려고 로그 깊이 버퍼를 쓴다
     this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     host.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color(0x9fb8d0);
-    this.scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x4a4f44, 1.8));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.0);
-    sun.position.set(300, 600, 200);
-    this.scene.add(sun);
+    // 아침 하늘·환경광·해 그림자 (톤 매핑·노출·그림자 설정 포함, src/ui/morningLight.ts)
+    this.light = new MorningLight(this.renderer, this.scene);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 8000);
     const dom = this.renderer.domElement;
@@ -244,6 +243,7 @@ export class RaceViewer {
     this.rig = new SuspensionRig(this.car);
     this.rig.apply();
     this.car.rotation.order = 'YZX'; // 먼저 좌우 기울기(로컬 x, roll), 앞뒤 기울기(로컬 z), 그다음 방향(y)
+    this.light.setCaster(this.car);
     this.scene.add(this.car);
   }
 
@@ -270,6 +270,7 @@ export class RaceViewer {
       const [tr, ve] = await Promise.all([this.loader.loadAsync(modelUrl(`${id}_track.glb`)), this.loader.loadAsync(modelUrl(`${id}_venue.glb`)).catch(() => null)]);
       t = tr.scene;
       this.tracks.set(id, t);
+      this.light.setReceiver(t); // 차 그림자를 받는 것은 트랙 모델만
       if (ve) this.venues.set(id, ve.scene);
     }
     for (const [k, o] of this.tracks) {
@@ -403,6 +404,7 @@ export class RaceViewer {
     const p = placeCar(track, i, this.halfWheelbase, this.groundAt, this.halfTrack);
     if (this.car) {
       this.car.position.set(p.position.x, p.position.y, p.position.z);
+      this.light.follow(this.car.position);
       this.car.rotation.set(p.roll, p.yaw, p.pitch);
       this.car.updateMatrixWorld(true);
       this.settleWheels(p);
@@ -417,6 +419,7 @@ export class RaceViewer {
     const p = placeCarAt(sm.x, sm.y, sm.z, sm.heading, this.halfWheelbase, this.groundAt, this.halfTrack);
     if (this.car) {
       this.car.position.set(p.position.x, p.position.y, p.position.z);
+      this.light.follow(this.car.position);
       this.car.rotation.set(p.roll, p.yaw, p.pitch);
       for (const w of this.wheels) w.o.rotation.z = wheelAngle(sm.distance, w.r);
       this.car.updateMatrixWorld(true);

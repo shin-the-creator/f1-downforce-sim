@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { getTrack, getWing } from '../src/app/data';
 import { runSetup, DEFAULT_MODEL, DEFAULT_SETUP } from '../src/physics/model';
-import { alignOnboard, mapTime, MIN_CONF, RATE_REL_MAX, RATE_REL_MIN, simBrakeTimes, type Alignment } from '../src/race/onboardAlign';
+import { ALIGN_TOL_S, alignOnboard, judgeEvent, mapTime, MIN_CONF, RATE_REL_MAX, RATE_REL_MIN, simBrakeTimes, type Alignment } from '../src/race/onboardAlign';
 
 const monotone = (al: Alignment, T: number): void => {
   let prev = -Infinity;
@@ -76,5 +76,28 @@ describe('온보드 녹음 시간 정렬', () => {
     const TA = lapA.t[lapA.t.length - 1];
     const al = alignOnboard(a, rec.brakes, TA, rec.duration);
     monotone(al, TA);
+  });
+  it('성공 판정: 허용 ±0.5 s (경계 포함), 짝이 아니거나 불확실성이 크면 실패', () => {
+    expect(ALIGN_TOL_S).toBe(0.5);
+    expect(judgeEvent({ anchor: true, residual: 0.5, unc: 0.1 })).toBe(true);
+    expect(judgeEvent({ anchor: true, residual: -0.5, unc: 0.5 })).toBe(true);
+    expect(judgeEvent({ anchor: true, residual: 0.51, unc: 0.1 })).toBe(false);
+    expect(judgeEvent({ anchor: true, residual: 0.0, unc: 0.6 })).toBe(false);
+    expect(judgeEvent({ anchor: false, residual: 0.03, unc: 0.08 })).toBe(false);
+    expect(judgeEvent({ anchor: true, residual: null, unc: 0.1 })).toBe(false);
+    // 이전 0.1 s 기준과 비교
+    expect(judgeEvent({ anchor: true, residual: 0.01, unc: 0.122 }, 0.1)).toBe(false);
+    expect(judgeEvent({ anchor: true, residual: 0.01, unc: 0.122 })).toBe(true);
+  });
+  it('저장된 출력 측정 결과의 판정이 같은 규칙을 따른다 (eval_alignment.py 결과)', () => {
+    const r = JSON.parse(fs.readFileSync('tools/blender/_out/verify/104_onboard_output_residual.json', 'utf8'));
+    expect(r.target_s).toBe(ALIGN_TOL_S);
+    for (const c of ['monza', 'monaco']) {
+      for (const e of r[c].rows) {
+        const x = { anchor: e.anchor, residual: e.residual_s, unc: e.src_unc_s };
+        expect(e.ok).toBe(judgeEvent(x));
+        expect(e.ok_prev_0_1).toBe(judgeEvent(x, 0.1));
+      }
+    }
   });
 });

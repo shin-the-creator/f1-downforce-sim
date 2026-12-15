@@ -15,7 +15,8 @@
   4) 음높이 유지 확인: 고회전 평탄 구간에서 출력 음높이 / 원본 음높이.
 
 사용: python3 tools/audio/eval_alignment.py <덤프.json> <출력 폴더>
-목표 오차 TARGET_S 는 사용자 요청값 (약 0.1 s).
+성공 판정 허용 오차 TARGET_S = ±0.5 s 는 사용자가 정한 허용 기준이다 (src/race/onboardAlign.ts ALIGN_TOL_S 와 같은 값).
+이전 목표 0.1 s 판정(PREV_TARGET_S)도 같은 측정값으로 함께 기록해, 기준 변경과 실제 오차 변화를 나눠 본다.
 """
 import json, os, subprocess, sys
 import numpy as np
@@ -23,7 +24,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 import analyze_onboard as A  # noqa: E402
 
-TARGET_S = 0.1   # 사용자 목표
+TARGET_S = 0.5       # 사용자 허용 기준
+PREV_TARGET_S = 0.1  # 이전 목표 (비교용)
 MATCH_S = 3.0    # 녹음 사건을 시뮬레이션 사건과 '같은 사건'으로 볼 최대 거리 (매핑 후, s, 가정값). 넘으면 '대응 사건 없음'
 ENV_HOP = 0.005  # 상호상관용 음량 포락선 간격 (s, 가정값)
 ENV_WIN = 0.02
@@ -126,7 +128,9 @@ def evaluate(c, d, outdir):
         out_t, corr = xcorr_time(es, eo, anchors, r0) if r0 is not None else (None, None)
         res = None if out_t is None else out_t - s
         unc = src_e.get('unc') if src_e else None
-        ok = s in paired and res is not None and abs(res) <= TARGET_S and unc is not None and unc <= TARGET_S
+        judge = lambda tol: s in paired and res is not None and abs(res) <= tol and unc is not None and unc <= tol
+        ok = judge(TARGET_S)
+        ok_prev = judge(PREV_TARGET_S)
         why = ''
         if r0 is None:
             why = f'대응 녹음 사건 없음 (매핑 후 ±{MATCH_S} s 안에 제동 후보 없음)'
@@ -140,7 +144,7 @@ def evaluate(c, d, outdir):
             why = f'원본 사건 시각 불확실성 {unc} s > {TARGET_S} s (음높이·음량 두 검출법 차이)'
         rows.append({'sim_s': s, 'rec_src_s': r0, 'src_conf': src_e['conf'] if src_e else None, 'src_unc_s': unc, 'anchor': s in paired,
                      'out_s': None if out_t is None else round(out_t, 3), 'residual_s': None if res is None else round(res, 3),
-                     'xcorr': None if corr is None else round(corr, 3), 'ok': ok, 'why': why})
+                     'xcorr': None if corr is None else round(corr, 3), 'ok': ok, 'ok_prev_0_1': ok_prev, 'why': why})
 
     # 음높이 유지: 원본 고회전 평탄 구간 → 출력 위치에서 음높이 비 (매핑 범위 안 평탄만)
     ts, ps, *_ = A.features(A.load(src))
@@ -164,7 +168,7 @@ def evaluate(c, d, outdir):
         'rows': rows,
         'abs_residual_all': {'n': len(absr), 'median': pct(absr, 50), 'p95': pct(absr, 95), 'max': max(absr) if absr else None},
         'abs_residual_anchor': {'n': len(absr_anchor), 'median': pct(absr_anchor, 50), 'p95': pct(absr_anchor, 95), 'max': max(absr_anchor) if absr_anchor else None},
-        'sim_events': len(sim), 'ok_events': sum(r['ok'] for r in rows),
+        'sim_events': len(sim), 'ok_events': sum(r['ok'] for r in rows), 'ok_events_prev_0_1': sum(r['ok_prev_0_1'] for r in rows),
         'pitch_ratio_out_over_src': {'n': len(pitch_ratio), 'median': pct(pitch_ratio, 50), 'p5': pct(pitch_ratio, 5), 'p95': pct(pitch_ratio, 95)},
         'out_detected': [b['t'] for b in bo],
     }
@@ -209,7 +213,7 @@ def plot(c, d, rec, summ, to, po, bo, outdir):
     # 3) 잔여 오차 막대
     y4, y5 = 560, 720
     mid = (y4 + y5) / 2
-    sc = (y5 - y4) / 2 / 0.5  # ±0.5 s
+    sc = (y5 - y4) / 2 / 1.0  # ±1.0 s
     g.line([(X0, mid), (X1, mid)], fill=(160, 160, 160))
     for v in (TARGET_S, -TARGET_S):
         g.line([(X0, mid - v * sc), (X1, mid - v * sc)], fill=(120, 200, 120))
@@ -217,10 +221,10 @@ def plot(c, d, rec, summ, to, po, bo, outdir):
         if r['residual_s'] is None:
             g.text((X(r['sim_s']) - 4, mid - 8), '×', fill=(220, 40, 40), font=F)
             continue
-        v = max(-0.5, min(0.5, r['residual_s']))
+        v = max(-1.0, min(1.0, r['residual_s']))
         g.rectangle([X(r['sim_s']) - 4, min(mid, mid - v * sc), X(r['sim_s']) + 4, max(mid, mid - v * sc)], fill=(0, 150, 0) if r['ok'] else (220, 40, 40))
     s = summ['abs_residual_all']
-    g.text((X0, 530), f"잔여 오차 = 출력 제동 − 시뮬레이션 제동 (±0.5 s 축, 초록 선 ±{TARGET_S} s, × = 대응 사건 없음) · "
+    g.text((X0, 530), f"잔여 오차 = 출력 제동 − 시뮬레이션 제동 (±1.0 s 축, 초록 선 ±{TARGET_S} s, × = 대응 사건 없음) · "
                       f"정렬 {summ['mode']} · 성공 {summ['ok_events']}/{summ['sim_events']} · |오차| 중앙값 {fmt(s['median'])} p95 {fmt(s['p95'])} 최대 {fmt(s['max'])} s",
            fill='black', font=F)
     im.save(os.path.join(outdir, f'104_onboard_output_residual_{c}.png'))
@@ -234,10 +238,10 @@ def main():
     d = json.load(open(sys.argv[1]))
     outdir = sys.argv[2]
     res = {c: evaluate(c, d[c], outdir) for c in d}
-    json.dump({'target_s': TARGET_S, 'match_s': MATCH_S, 'note': '출력 음원은 ffmpeg atempo 로 만든 것. 브라우저 늘이기와 다름', **res},
+    json.dump({'target_s': TARGET_S, 'prev_target_s': PREV_TARGET_S, 'match_s': MATCH_S, 'note': '출력 음원은 ffmpeg atempo 로 만든 것. 브라우저 늘이기와 다름', **res},
               open(os.path.join(outdir, '104_onboard_output_residual.json'), 'w'), ensure_ascii=False, indent=1)
     for c, s in res.items():
-        print(c, s['mode'], '성공', s['ok_events'], '/', s['sim_events'], '전체', s['abs_residual_all'], '기준점', s['abs_residual_anchor'], '음높이비', s['pitch_ratio_out_over_src'])
+        print(c, s['mode'], '성공(±0.5)', s['ok_events'], '이전(±0.1)', s['ok_events_prev_0_1'], '/', s['sim_events'], '전체', s['abs_residual_all'], '기준점', s['abs_residual_anchor'], '음높이비', s['pitch_ratio_out_over_src'])
         for r in s['rows']:
             print('  ', r)
 

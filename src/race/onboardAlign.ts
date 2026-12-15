@@ -25,6 +25,18 @@ export const MIN_CONF = 0.6;
 /** 구간 재생 속도 허용 범위 (전체 비율 대비 배수, 가정값: 음높이 유지 늘이기를 최소로) */
 export const RATE_REL_MIN = 0.75;
 export const RATE_REL_MAX = 1.33;
+/** 정렬 성공 판정 허용 오차 (s): 사용자가 정한 허용 기준 ±0.5 s (측정값 아님). 짝짓기 자체에는 쓰지 않는다 */
+export const ALIGN_TOL_S = 0.5;
+
+/**
+ * 사건 하나의 정렬 성공 판정 (tools/audio/eval_alignment.py 와 같은 규칙).
+ * 성공 = 기준점으로 짝지은 사건 + |매핑 후 출력 잔여| ≤ 허용 + 원본 사건 시각 불확실성 ≤ 허용.
+ * 짝이 아닌 사건은 잔여가 작아도 성공이 아니다 (신뢰도 낮은 사건·다른 코너를 억지로 성공 처리하지 않음).
+ */
+export function judgeEvent(e: { anchor: boolean; residual: number | null; unc: number | null }, tol = ALIGN_TOL_S): boolean {
+  return e.anchor && e.residual !== null && Math.abs(e.residual) <= tol && e.unc !== null && e.unc <= tol;
+}
+
 /** 구간 정렬을 쓰는 최소 짝 수 (가정값) */
 export const MIN_PAIRS = 3;
 
